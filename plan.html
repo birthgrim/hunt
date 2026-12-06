@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14171f">
+  <link rel="icon" href="icon.svg">
+  <title>Schatzsuche – Planungsmodus</title>
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="pl plan">
+    <div class="pl-top">
+      <div style="flex:1;min-width:0">
+        <div class="ttl" id="ttl">Planungsmodus</div>
+        <div class="prog" id="gps">Suche GPS-Signal …</div>
+      </div>
+      <button class="small ghost" id="menu" aria-label="Menü">☰ Menü</button>
+    </div>
+    <div id="banner"></div>
+    <div id="pmap"></div>
+    <div class="planbtns">
+      <button class="primary" id="addStation">📍 Rätsel-Stelle<br><span>neue Station hier</span></button>
+      <button class="primary" id="addHide">📦 Versteck<br><span>für etwas Physisches</span></button>
+      <button id="addNote">📝 Notiz</button>
+    </div>
+    <div id="lists"></div>
+  </div>
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/plan.js"></script>
+</body>
+</html>

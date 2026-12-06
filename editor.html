@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Schatzsuche – Editor</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div class="ed">
+    <aside class="ed-side">
+      <header>
+        <h1>🗝️ Schatzsuche-Editor</h1>
+        <div class="small muted" id="saveState">Wird automatisch gespeichert</div>
+      </header>
+      <nav class="ed-nav" id="nav"></nav>
+      <footer>
+        <button class="primary" id="btnTest" title="Spieler-App mit diesem Spiel öffnen">▶ Testen</button>
+        <button id="btnExport" title="hunt.json herunterladen">⬇ Export</button>
+        <button id="btnImport" title="hunt.json laden">⬆ Import</button>
+        <button id="btnPrint" title="QR-Codes und Karten drucken">🖨 Drucken</button>
+        <input type="file" id="importFile" accept=".json,application/json" class="hidden">
+      </footer>
+    </aside>
+    <main class="ed-main"><div class="wrap" id="main"></div></main>
+  </div>
+  <script src="vendor/leaflet/leaflet.js"></script>
+  <script src="vendor/qrcode.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/editor.js"></script>
+</body>
+</html>
