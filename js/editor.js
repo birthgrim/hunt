@@ -369,7 +369,7 @@ function viewStation(id) {
       <textarea data-k="content.text" rows="7"></textarea>
       <div class="help"><code>**fett**</code> · <code>_kursiv_</code> · <code>[[Geheimtext]]</code> leuchtet violett · Verschlüsselte Texte erzeugt ihr im <a href="#" id="toCipher">Verschlüsselungs-Helfer</a>.</div>
       <label>Werkzeuge, die ab hier in der App verfügbar sind</label><div>${toolChecks}</div>
-      <label>Bild (optional, z. B. Karte, Symbol, Bilderrätsel)</label>
+      <label>Bild (optional, z. B. Karte, Symbol, Bilderrätsel) – erscheint an der Station, im Labor und später in der Akte; antippen vergrößert</label>
       <input type="file" accept="image/*" id="img">
       <div id="imgPrev"></div>
     </fieldset>
@@ -438,7 +438,11 @@ function viewStation(id) {
     $('#imgPrev').innerHTML = s.content.image ? `<img class="thumb" src="${s.content.image}"><button class="small danger" id="rmImg">Bild entfernen</button>` : '';
     if (s.content.image) $('#rmImg').onclick = () => { s.content.image = null; save(); showImg(); };
   };
-  $('#img').onchange = async e => { if (e.target.files[0]) { s.content.image = await SJ.shrinkImage(e.target.files[0]); save(); showImg(); } };
+  $('#img').onchange = async e => {
+    if (!e.target.files[0]) return;
+    try { s.content.image = await SJ.shrinkImage(e.target.files[0]); save(); showImg(); toast('Bild gespeichert – erscheint in der App an der Station und im Labor'); }
+    catch (err) { toast(err.message, 6000); }
+  };
   showImg();
 
   // Signal

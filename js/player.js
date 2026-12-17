@@ -123,7 +123,7 @@ function setupTabs() {
 function render() {
   if (st && st.pendingSolve && st.phase === 'station' && station()) {
     st.pendingSolve = false;
-    if (station().puzzle.type === 'qr') return solve();
+    if (station().puzzle.type === 'qr') { st.skippedStory = station().id; return solve(); }
   }
   $$('#tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   updateTop();
@@ -367,11 +367,9 @@ function viewTravel() {
     ${s.arrival === 'qr' ? `<button class="primary big" id="scan">🔳 ${L('QR-Code scannen', 'Beweis-Scanner öffnen')}</button>` : ''}
     ${s.arrival === 'gps' && hasCoords(s) && !hasTarget ? `<div class="subdist">${L('Die App merkt von selbst, wenn ihr angekommen seid. Lasst sie geöffnet.', 'Die Ortung meldet sich, sobald ihr am Einsatzort seid. Lasst die App geöffnet.')}</div>` : ''}
     ${s.arrival === 'button' || (s.arrival === 'gps' && !hasCoords(s)) ? `<button class="primary big" id="here">📍 ${L('Wir sind da!', 'Einsatzort erreicht')}</button>` : ''}
-    ${s.arrival !== 'qr' && s.puzzle.type === 'qr' ? `<button class="ghost big" id="scan2">🔳 ${L('Code schon gefunden? Scannen', 'Beweis schon gefunden? Scannen')}</button>` : ''}
     ${heading == null && hasTarget && t.mode === 'arrow' ? '<button class="ghost big small" id="cmp">🧭 Kompass aktivieren</button>' : ''}`;
   if (needsGeo(s)) { startGeo(); if (!wakeLock) keepAwake(); }
   if ($('#scan')) $('#scan').onclick = () => scanQr(handleCode);
-  if ($('#scan2')) $('#scan2').onclick = () => scanQr(handleCode);
   if ($('#here')) $('#here').onclick = arrive;
   if ($('#cmp')) $('#cmp').onclick = async () => { await requestCompass(); $('#cmp').remove(); };
   hcStart = null;
@@ -472,7 +470,7 @@ function viewStation() {
       ${NORD() ? `<div class="nord-tag">EINSATZORT ${st.idx + 1} · AKTE ${SJ.esc(hunt.introMedia.caseNo || '')}</div>` : ''}
       <h2>${SJ.esc(s.title)}</h2>
       ${SJ.rich(s.content.text)}
-      ${s.content.image ? `<img src="${s.content.image}" alt="">` : ''}
+      ${s.content.image ? `<img class="pz-img" src="${s.content.image}" alt="Rätselbild"><div class="small muted center">Antippen zum Vergrößern</div>` : ''}
     </div>
     ${s.call.enabled && (s.call.audio || s.call.text) ? `<div class="card small"><b>${L('📞', '📡')} ${SJ.esc(s.call.caller)}</b>
       ${s.call.text ? `<div class="muted" style="margin-top:.3em">${SJ.rich(s.call.text)}</div>` : ''}
@@ -536,6 +534,10 @@ function viewReward() {
       ${s.reward.text ? `<p class="story">${SJ.rich(s.reward.text)}</p>` : ''}
       ${s.reward.fragment ? `<div class="frag">${SJ.esc(s.reward.fragment)}</div><p class="muted small">${L('Code-Teil gespeichert (siehe „Team“)', 'Teil des Befreiungscodes gesichert (siehe „Akte“)')}</p>` : ''}
     </div>
+    ${st.skippedStory === s.id && (s.content.text || s.content.image) ? `<div class="card story">
+      <div class="muted small">${L('DAS GEHÖRTE ZU DIESER STATION', 'AKTE ZU DIESEM EINSATZORT')}</div>
+      <h3>${SJ.esc(s.title)}</h3>${SJ.rich(s.content.text)}
+      ${s.content.image ? `<img class="pz-img" src="${s.content.image}" alt="">` : ''}</div>` : ''}
     ${roles.map(r => `<div class="card"><div class="muted small">${L('ROLLE ENTHÜLLT', 'AGENTENROLLE ENTSCHLÜSSELT')}</div><h3>${SJ.esc(r.name)} → ${SJ.esc(r.role)}</h3><div class="story">${SJ.rich(r.desc)}</div></div>`).join('')}
     <button class="primary big" id="cont">${st.idx + 1 < hunt.stations.length ? L('Weiter zur nächsten Station', 'Weiter zum nächsten Einsatzort') : L('Zum Finale!', 'Zum letzten Einsatz!')}</button>`;
   $('#cont').onclick = () => {
@@ -659,11 +661,28 @@ function wireSignal(s) {
 }
 
 /* ------------------------------------------------------------ Werkzeuge */
+/* Rätselbild der aktuellen Station auch im Labor zeigen (zum Entschlüsseln daneben) */
+function puzzleImgCard(s) {
+  if (!s || !s.content.image || st.phase !== 'station') return '';
+  return `<div class="card"><div class="muted small" style="margin-bottom:.4em">🖼 ${L('BILD ZUR STATION', 'BILD ZUM EINSATZORT')}</div><img class="pz-img" src="${s.content.image}" alt="Rätselbild"></div>`;
+}
+
+/* Bild antippen: Vollbild, nochmal antippen = doppelte Größe zum Absuchen, ✕ schließt */
+document.addEventListener('click', e => {
+  const im = e.target.closest && e.target.closest('img.pz-img'); if (!im) return;
+  const ov = document.createElement('div'); ov.className = 'img-zoom';
+  ov.innerHTML = `<button class="img-x" aria-label="Schließen">✕</button><div class="img-sc"><img src="${im.src}" alt=""></div><div class="img-hint">Antippen: vergrößern · ✕ schließt</div>`;
+  document.body.appendChild(ov);
+  const big = $('img', ov);
+  big.onclick = () => ov.classList.toggle('z2');
+  $('.img-x', ov).onclick = () => ov.remove();
+});
+
 function viewTools() {
   stopNav();
   if (!st.tools.length) {
     const cur0 = st.phase === 'station' ? station() : null;
-    view.innerHTML = signalCard(cur0, true) + `<div class="card"><h2>${L('🛠️ Werkzeuge', '🧪 Labor')}</h2><p class="muted">${L('Noch keine Werkzeuge. Sie werden im Laufe der Mission freigeschaltet.', 'Noch keine Analysewerkzeuge. Die Zentrale schaltet sie im Laufe des Einsatzes frei.')}</p></div>`;
+    view.innerHTML = signalCard(cur0, true) + puzzleImgCard(cur0) + `<div class="card"><h2>${L('🛠️ Werkzeuge', '🧪 Labor')}</h2><p class="muted">${L('Noch keine Werkzeuge. Sie werden im Laufe der Mission freigeschaltet.', 'Noch keine Analysewerkzeuge. Die Zentrale schaltet sie im Laufe des Einsatzes frei.')}</p></div>`;
     wireSignal(cur0);
     return;
   }
@@ -674,15 +693,16 @@ function viewTools() {
     atbash: `<h3>Atbash (A↔Z, B↔Y …)</h3><textarea id="aIn" rows="2" placeholder="Geheimtext"></textarea><div class="tool-out" id="aOut"></div>`,
     vigenere: `<h3>Vigenère</h3><textarea id="vIn" rows="2" placeholder="Geheimtext"></textarea><label>Schlüsselwort</label><input id="vK" autocapitalize="characters"><div class="tool-out" id="vOut"></div>`,
     a1z26: `<h3>Zahlen ↔ Buchstaben (A=1 … Z=26)</h3><textarea id="nIn" rows="2" placeholder="z. B. 19-3-8-1-20-26 oder Text"></textarea><div class="tool-out" id="nOut"></div>`,
-    morse: `<h3>Morse-Übersetzer</h3><textarea id="mIn" rows="2" placeholder="... --- ...  oder Text"></textarea><div class="row mkeys" style="margin-top:.4em">
-        <button data-m=".">·</button><button data-m="-">–</button><button data-m=" " class="small">Buchst.</button><button data-m=" / " class="small">Wort</button><button data-m="del" class="small">⌫</button></div>
-      <div class="small muted">Mittippen: · kurz, – lang, „Buchst.“ nach jedem Buchstaben, „Wort“ nach jedem Wort.</div><div class="tool-out" id="mOut"></div>
-      <details style="margin-top:.6em"><summary>Morsetabelle</summary><div class="wheel">${Object.entries(SJ.cipher.MORSE).map(([k, v]) => `<div><b>${k}</b>${v}</div>`).join('')}</div></details>`,
+    morse: `<h3>Morse-Übersetzer</h3><textarea id="mIn" rows="2" placeholder="... --- ...  oder Text"></textarea><div class="mkeys2">
+        <button data-m=".">·</button><button data-m="-">–</button><button data-m="del">⌫</button>
+        <button data-m=" " class="small">Buchstabe fertig</button><button data-m=" / " class="small">Wort fertig</button></div>
+      <div class="small muted">Mittippen: · kurz, – lang, nach jedem Buchstaben „Buchstabe fertig“, nach jedem Wort „Wort fertig“.</div><div class="tool-out" id="mOut"></div>
+      <details style="margin-top:.6em"><summary>Morsetabelle</summary><div class="mtab">${Object.entries(SJ.cipher.MORSE).map(([k, v]) => `<div><b>${k}</b><span>${v.replace(/\./g, '·').replace(/-/g, '–')}</span></div>`).join('')}</div></details>`,
     reverse: `<h3>Rückwärts-Leser</h3><textarea id="rIn" rows="2"></textarea><div class="tool-out" id="rOut"></div>`,
     compass: `<h3>Kompass</h3><div class="dist" id="hdg">–</div><div class="subdist" id="hdgTxt">Handy flach halten</div><button class="small ghost" id="hdgOn">Kompass aktivieren</button>`,
   };
   const cur = st.phase === 'station' ? station() : null;
-  view.innerHTML = signalCard(cur, true) + st.tools.map(t => `<div class="card">${blocks[t] || ''}</div>`).join('');
+  view.innerHTML = signalCard(cur, true) + puzzleImgCard(cur) + st.tools.map(t => `<div class="card">${blocks[t] || ''}</div>`).join('');
   wireSignal(cur);
   const on = (id, fn) => { const el = $('#' + id); if (el) el.addEventListener('input', fn); };
   const c = SJ.cipher;
@@ -729,7 +749,7 @@ function viewTeam() {
       <div class="frags">${st.frags.length ? st.frags.map(f => `<span>${SJ.esc(f.v)}</span>`).join('') : '<span class="muted" style="border:0;background:none;font-weight:400;font-size:1em">noch keine</span>'}</div>
     </div>
     <div class="card"><h3>${L('📜 Bisherige Stationen', '📜 Einsatzprotokoll')}</h3>
-      ${hunt.stations.slice(0, st.phase === 'finale' ? hunt.stations.length : st.idx).map((s, i) => `<details><summary>${i + 1}. ${SJ.esc(s.title)}</summary><div class="story small" style="margin:.5em 0">${SJ.rich(s.content.text)}</div></details>`).join('') || '<p class="muted">Noch keine.</p>'}
+      ${hunt.stations.slice(0, st.phase === 'finale' ? hunt.stations.length : st.idx).map((s, i) => `<details><summary>${i + 1}. ${SJ.esc(s.title)}</summary><div class="story small" style="margin:.5em 0">${SJ.rich(s.content.text)}${s.content.image ? `<img class="pz-img" src="${s.content.image}" alt="">` : ''}</div></details>`).join('') || '<p class="muted">Noch keine.</p>'}
     </div>`;
   if ($('#replayIntro')) $('#replayIntro').onclick = () => runNordIntro('alert');
 }
@@ -810,6 +830,7 @@ function viewAdmin() {
     ${s ? `<p class="small">Lösung: <code>${SJ.esc(s.puzzle.type === 'code' ? s.puzzle.answers : s.puzzle.type)}</code></p>` : ''}
     <button class="big" id="aArr">📍 Ankunft auslösen</button>
     <button class="big" id="aSolve">✅ Aktuelle Station lösen</button>
+    ${s && st.phase === 'travel' && s.puzzle.type === 'qr' ? '<button class="big" id="aScan">🔳 Lösungs-Code schon jetzt scannen</button><p class="small muted" style="margin-top:-.3em">Falls GPS die Ankunft nicht erkennt: zählt als Ankunft + Lösung.</p>' : ''}
     <label>Zu Station springen</label>
     <select id="aJump">${hunt.stations.map((x, i) => `<option value="${i}" ${i === st.idx ? 'selected' : ''}>${i + 1}. ${SJ.esc(x.title)}</option>`).join('')}</select>
     <button class="big" id="aGo">Springen</button>
@@ -830,6 +851,7 @@ function viewAdmin() {
     for (const t of station().unlockTools) if (!st.tools.includes(t)) st.tools.push(t);
     st.phase = 'station'; solve();
   };
+  if ($('#aScan', m)) $('#aScan', m).onclick = () => { close(); tab = 'mission'; scanQr(handleCode); };
   $('#aGo', m).onclick = () => { clearCall(); st.idx = +$('#aJump', m).value; st.phase = 'travel'; st.start = st.start || Date.now(); st.end = null; saveState(); close(); tab = 'mission'; render(); };
   $('#aPen', m).onclick = () => { st.penalty = 0; saveState(); close(); render(); };
   $('#aReset', m).onclick = () => { if (confirm('Wirklich alles zurücksetzen?')) { clearCall(); st = freshState(); saveState(); close(); tab = 'mission'; render(); } };

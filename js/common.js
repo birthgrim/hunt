@@ -192,7 +192,7 @@ SJ.qrMatch = (raw, code, alias) => {
   if (code && SJ.extractCode(raw) === code.toUpperCase()) return true;
   return !!(alias && alias.trim() && SJ.normQr(raw) === SJ.normQr(alias));
 };
-SJ.VERSION = '8';
+SJ.VERSION = '13';
 
 /* ---------------------------------------------------------------- QR-Erkennung
    Erfahrung mit echten Fotos (Stoff-Banner, Abendlicht): jsQR liest Codes am zuverlässigsten, wenn das Bild
@@ -330,11 +330,44 @@ SJ.cipher = {
 /* ---------------------------------------------------------------- Audio */
 SJ.audio = (() => {
   let ctx = null;
+  /* iPhone: Web Audio (Piepen, Klingeln, Morse) wird vom Lautlos-Schalter stummgeschaltet, Videos/Audio-Elemente nicht.
+     Deshalb (1) Audio-Sitzung als „Wiedergabe“ anmelden, (2) beim ersten Tippen ein stilles Audio-Element in Schleife
+     starten – das schaltet iOS in den Medien-Modus –, und (3) Aufnahmen über ein freigeschaltetes Audio-Element abspielen. */
+  const silentWav = (() => {
+    const n = 4000, b = new Uint8Array(44 + n), v = new DataView(b.buffer);
+    const w = (o, t) => [...t].forEach((ch, i) => v.setUint8(o + i, ch.charCodeAt(0)));
+    w(0, 'RIFF'); v.setUint32(4, 36 + n, true); w(8, 'WAVE'); w(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true);
+    v.setUint16(22, 1, true); v.setUint32(24, 8000, true); v.setUint32(28, 8000, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+    w(36, 'data'); v.setUint32(40, n, true); b.fill(128, 44);
+    return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+  })();
+  let keepAlive = null, player = null, unlocked = false, unlocking = false;
+  function unlockMedia() {
+    if (unlocked || unlocking) return;
+    unlocking = true;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) { /* ältere Browser */ }
+    try {
+      if (!keepAlive) { keepAlive = new Audio(silentWav); keepAlive.loop = true; keepAlive.setAttribute('playsinline', ''); keepAlive.volume = 0.01; }
+      if (!player) { player = new Audio(); player.setAttribute('playsinline', ''); player.preload = 'auto'; }
+      const p1 = keepAlive.play();
+      // Abspiel-Element im Tipp einmal „anstoßen“, damit es später ohne Tipp spielen darf
+      player.src = silentWav; const p2 = player.play();
+      Promise.all([p1, p2]).then(() => { unlocked = true; if (player.src === silentWav) player.pause(); }).catch(() => { /* nächster Tipp versucht es erneut */ }).finally(() => { unlocking = false; });
+    } catch (e) { unlocking = false; }
+  }
   const ac = () => {
+    unlockMedia();
     if (!ctx) ctx = new (window.AudioContext || window.webkitAudioContext)();
-    if (ctx.state === 'suspended') ctx.resume();
+    if (ctx.state !== 'running') ctx.resume().catch(() => {});
     return ctx;
   };
+  // Nach Video, Anruf oder App-Wechsel kann iOS die Audio-Ausgabe anhalten: beim nächsten Tippen wieder anwerfen
+  ['touchend', 'click'].forEach(ev => document.addEventListener(ev, () => {
+    if (!unlocked) unlockMedia();
+    if (ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+    if (keepAlive && keepAlive.paused && unlocked) keepAlive.play().catch(() => {});
+  }, true));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && ctx && ctx.state !== 'running') ctx.resume().catch(() => {}); });
   let stopFns = [];
   function stopAll() { stopFns.forEach(f => { try { f(); } catch (e) { /* schon gestoppt */ } }); stopFns = []; }
 
@@ -439,16 +472,42 @@ SJ.audio = (() => {
 
   /* Gespeicherte Datei (dataURL) abspielen */
   let current = null;
+  // Aufnahmen über ein Audio-Element abspielen (klingt auf dem iPhone auch bei Lautlos-Schalter, wie das Video);
+  // klappt das nicht, Rückfall auf Web Audio.
+  let blobUrls = new Map();
+  async function toPlayable(url) {
+    if (!url.startsWith('data:')) return url;
+    if (!blobUrls.has(url)) blobUrls.set(url, URL.createObjectURL(await (await fetch(url)).blob()));
+    return blobUrls.get(url);
+  }
   async function playUrl(url, onEnd) {
     stopUrl();
-    const c = ac();
-    const buf = await c.decodeAudioData(await (await fetch(url)).arrayBuffer());
-    const src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination);
-    src.onended = () => { if (current === src) current = null; onEnd && onEnd(); };
-    src.start(); current = src;
-    return buf.duration;
+    ac();
+    const token = {}; current = token;
+    const finish = () => { if (current === token) { current = null; onEnd && onEnd(); } };
+    if (!player) { player = new Audio(); player.setAttribute('playsinline', ''); }
+    try {
+      player.onended = finish; player.onerror = null;
+      player.src = await toPlayable(url);
+      if (current !== token) return 0;
+      player.currentTime = 0; player.volume = 1;
+      await player.play();
+      token.stop = () => { player.onended = null; player.pause(); };
+      return player.duration || 0;
+    } catch (e) {
+      player.onended = null;
+      if (current !== token) return 0;
+      // Rückfall: Web Audio
+      const c = ac();
+      const buf = await c.decodeAudioData(await (await fetch(url)).arrayBuffer());
+      if (current !== token) return 0;
+      const src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination);
+      src.onended = finish; src.start();
+      token.stop = () => { src.onended = null; try { src.stop(); } catch (e2) { /* */ } };
+      return buf.duration;
+    }
   }
-  function stopUrl() { if (current) { try { current.stop(); } catch (e) { /* */ } current = null; } }
+  function stopUrl() { const t = current; current = null; if (t && t.stop) t.stop(); else if (player) { player.onended = null; player.pause(); } }
 
   /* --------- Stimmeffekte (offline auf AudioBuffer anwenden) --------- */
   const EFFECTS = {
@@ -544,14 +603,22 @@ SJ.audio = (() => {
 SJ.blobToDataUrl = blob => new Promise(res => { const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(blob); });
 
 /* Bild verkleinern, damit die Spieldatei handlich bleibt */
-SJ.shrinkImage = (file, max = 1200) => new Promise(res => {
+SJ.shrinkImage = (file, max = 1200) => new Promise((res, rej) => {
   const img = new Image();
+  const isSvg = /svg/i.test(file.type) || /\.svg$/i.test(file.name || '');
   img.onload = () => {
-    const s = Math.min(1, max / Math.max(img.width, img.height));
-    const c = document.createElement('canvas'); c.width = img.width * s; c.height = img.height * s;
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    res(c.toDataURL('image/jpeg', 0.82));
+    let w = img.naturalWidth || img.width || 800, h = img.naturalHeight || img.height || 800;
+    // Vektorgrafiken (SVG) dürfen größer werden, Fotos werden nur verkleinert
+    const s = isSvg ? max / Math.max(w, h) : Math.min(1, max / Math.max(w, h));
+    const c = document.createElement('canvas'); c.width = Math.round(w * s); c.height = Math.round(h * s);
+    const g = c.getContext('2d');
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height); // durchsichtige Stellen weiß (sonst schwarz in JPEG)
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(img.src);
+    res(c.toDataURL('image/jpeg', 0.85));
   };
+  img.onerror = () => rej(new Error('Dieses Bildformat kann der Browser nicht öffnen (HEIC? Dann bitte als JPG speichern).'));
   img.src = URL.createObjectURL(file);
 });
 
