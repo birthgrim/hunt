@@ -369,9 +369,6 @@ function viewStation(id) {
       <textarea data-k="content.text" rows="7"></textarea>
       <div class="help"><code>**fett**</code> · <code>_kursiv_</code> · <code>[[Geheimtext]]</code> leuchtet violett · Verschlüsselte Texte erzeugt ihr im <a href="#" id="toCipher">Verschlüsselungs-Helfer</a>.</div>
       <label>Werkzeuge, die ab hier in der App verfügbar sind</label><div>${toolChecks}</div>
-      <label>Bild (optional, z. B. Karte, Symbol, Bilderrätsel) – erscheint an der Station, im Labor und später in der Akte; antippen vergrößert</label>
-      <input type="file" accept="image/*" id="img">
-      <div id="imgPrev"></div>
     </fieldset>
 
     <fieldset><legend>④ Signal-Rätsel 🔊</legend>
@@ -401,7 +398,10 @@ function viewStation(id) {
           <option value="photo">Beweisfoto machen</option>
         </select></div>
       </div>
-      <label>Aufforderung (optional)</label><input data-k="puzzle.prompt" placeholder="Wie lautet das Lösungswort?">
+      <label>Frage / Aufforderung (optional)</label><input data-k="puzzle.prompt" placeholder="Wie lautet das Lösungswort?">
+      <label>Bild zur Frage (optional, z. B. Bilderrätsel, Karte, Symbol) – steht in der App direkt unter der Frage; antippen vergrößert</label>
+      <input type="file" accept="image/*" id="img">
+      <div id="imgPrev"></div>
       <div id="pzCode"><label>Richtige Antworten (mehrere mit | trennen – Groß/Klein &amp; Leerzeichen egal)</label><input data-k="puzzle.answers" placeholder="FALKE | der falke"></div>
       <div id="pzQr" class="help"></div>
       <div id="solAlias"></div>
@@ -440,7 +440,7 @@ function viewStation(id) {
   };
   $('#img').onchange = async e => {
     if (!e.target.files[0]) return;
-    try { s.content.image = await SJ.shrinkImage(e.target.files[0]); save(); showImg(); toast('Bild gespeichert – erscheint in der App an der Station und im Labor'); }
+    try { s.content.image = await SJ.shrinkImage(e.target.files[0]); save(); showImg(); toast('Bild gespeichert – erscheint in der App direkt unter der Frage'); }
     catch (err) { toast(err.message, 6000); }
   };
   showImg();

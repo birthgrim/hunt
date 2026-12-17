@@ -123,7 +123,7 @@ function setupTabs() {
 function render() {
   if (st && st.pendingSolve && st.phase === 'station' && station()) {
     st.pendingSolve = false;
-    if (station().puzzle.type === 'qr') { st.skippedStory = station().id; return solve(); }
+    if (station().puzzle.type === 'qr') return solve();
   }
   $$('#tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   updateTop();
@@ -470,7 +470,6 @@ function viewStation() {
       ${NORD() ? `<div class="nord-tag">EINSATZORT ${st.idx + 1} · AKTE ${SJ.esc(hunt.introMedia.caseNo || '')}</div>` : ''}
       <h2>${SJ.esc(s.title)}</h2>
       ${SJ.rich(s.content.text)}
-      ${s.content.image ? `<img class="pz-img" src="${s.content.image}" alt="Rätselbild"><div class="small muted center">Antippen zum Vergrößern</div>` : ''}
     </div>
     ${s.call.enabled && (s.call.audio || s.call.text) ? `<div class="card small"><b>${L('📞', '📡')} ${SJ.esc(s.call.caller)}</b>
       ${s.call.text ? `<div class="muted" style="margin-top:.3em">${SJ.rich(s.call.text)}</div>` : ''}
@@ -479,6 +478,7 @@ function viewStation() {
     ${signalCard(s)}
     <div class="card" id="pz">
       ${p.prompt ? `<p><b>${SJ.esc(p.prompt)}</b></p>` : ''}
+      ${s.content.image ? `<img class="pz-img q" src="${s.content.image}" alt="Bild zur Frage"><div class="small muted center" style="margin-bottom:.8em">Antippen zum Vergrößern</div>` : ''}
       ${p.type === 'code' ? `<input id="ans" autocomplete="off" autocapitalize="characters" placeholder="Lösung eingeben" style="font-size:1.2em;text-align:center"><button class="primary big" id="chk">Prüfen</button>` : ''}
       ${p.type === 'qr' ? `<button class="primary big" id="scan">🔳 Gefundenen QR-Code scannen</button>` : ''}
       ${p.type === 'photo' ? `<label class="btn primary big" style="color:#1a1408">📷 Beweisfoto aufnehmen<input type="file" accept="image/*" capture="environment" id="photo" class="hidden"></label><div id="phPrev"></div>` : ''}
@@ -534,10 +534,6 @@ function viewReward() {
       ${s.reward.text ? `<p class="story">${SJ.rich(s.reward.text)}</p>` : ''}
       ${s.reward.fragment ? `<div class="frag">${SJ.esc(s.reward.fragment)}</div><p class="muted small">${L('Code-Teil gespeichert (siehe „Team“)', 'Teil des Befreiungscodes gesichert (siehe „Akte“)')}</p>` : ''}
     </div>
-    ${st.skippedStory === s.id && (s.content.text || s.content.image) ? `<div class="card story">
-      <div class="muted small">${L('DAS GEHÖRTE ZU DIESER STATION', 'AKTE ZU DIESEM EINSATZORT')}</div>
-      <h3>${SJ.esc(s.title)}</h3>${SJ.rich(s.content.text)}
-      ${s.content.image ? `<img class="pz-img" src="${s.content.image}" alt="">` : ''}</div>` : ''}
     ${roles.map(r => `<div class="card"><div class="muted small">${L('ROLLE ENTHÜLLT', 'AGENTENROLLE ENTSCHLÜSSELT')}</div><h3>${SJ.esc(r.name)} → ${SJ.esc(r.role)}</h3><div class="story">${SJ.rich(r.desc)}</div></div>`).join('')}
     <button class="primary big" id="cont">${st.idx + 1 < hunt.stations.length ? L('Weiter zur nächsten Station', 'Weiter zum nächsten Einsatzort') : L('Zum Finale!', 'Zum letzten Einsatz!')}</button>`;
   $('#cont').onclick = () => {
@@ -664,7 +660,7 @@ function wireSignal(s) {
 /* Rätselbild der aktuellen Station auch im Labor zeigen (zum Entschlüsseln daneben) */
 function puzzleImgCard(s) {
   if (!s || !s.content.image || st.phase !== 'station') return '';
-  return `<div class="card"><div class="muted small" style="margin-bottom:.4em">🖼 ${L('BILD ZUR STATION', 'BILD ZUM EINSATZORT')}</div><img class="pz-img" src="${s.content.image}" alt="Rätselbild"></div>`;
+  return `<div class="card">${s.puzzle.prompt ? `<p><b>${SJ.esc(s.puzzle.prompt)}</b></p>` : '<div class="muted small" style="margin-bottom:.4em">🖼 BILD ZUR FRAGE</div>'}<img class="pz-img" src="${s.content.image}" alt="Bild zur Frage"></div>`;
 }
 
 /* Bild antippen: Vollbild, nochmal antippen = doppelte Größe zum Absuchen, ✕ schließt */
@@ -749,7 +745,7 @@ function viewTeam() {
       <div class="frags">${st.frags.length ? st.frags.map(f => `<span>${SJ.esc(f.v)}</span>`).join('') : '<span class="muted" style="border:0;background:none;font-weight:400;font-size:1em">noch keine</span>'}</div>
     </div>
     <div class="card"><h3>${L('📜 Bisherige Stationen', '📜 Einsatzprotokoll')}</h3>
-      ${hunt.stations.slice(0, st.phase === 'finale' ? hunt.stations.length : st.idx).map((s, i) => `<details><summary>${i + 1}. ${SJ.esc(s.title)}</summary><div class="story small" style="margin:.5em 0">${SJ.rich(s.content.text)}${s.content.image ? `<img class="pz-img" src="${s.content.image}" alt="">` : ''}</div></details>`).join('') || '<p class="muted">Noch keine.</p>'}
+      ${hunt.stations.slice(0, st.phase === 'finale' ? hunt.stations.length : st.idx).map((s, i) => `<details><summary>${i + 1}. ${SJ.esc(s.title)}</summary><div class="story small" style="margin:.5em 0">${SJ.rich(s.content.text)}</div></details>`).join('') || '<p class="muted">Noch keine.</p>'}
     </div>`;
   if ($('#replayIntro')) $('#replayIntro').onclick = () => runNordIntro('alert');
 }

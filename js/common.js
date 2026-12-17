@@ -192,7 +192,7 @@ SJ.qrMatch = (raw, code, alias) => {
   if (code && SJ.extractCode(raw) === code.toUpperCase()) return true;
   return !!(alias && alias.trim() && SJ.normQr(raw) === SJ.normQr(alias));
 };
-SJ.VERSION = '13';
+SJ.VERSION = '14';
 
 /* ---------------------------------------------------------------- QR-Erkennung
    Erfahrung mit echten Fotos (Stoff-Banner, Abendlicht): jsQR liest Codes am zuverlässigsten, wenn das Bild
