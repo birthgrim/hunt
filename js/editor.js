@@ -309,6 +309,7 @@ function viewStation(id) {
     <div class="row" style="align-items:center">
       <h2 style="flex:3">Station ${idx + 1}</h2>
       <div style="flex:none">
+        <button class="small primary" id="testSt" title="Spieler-App direkt an dieser Station öffnen">▶ Diese Station testen</button>
         <button class="small" id="up" ${idx === 0 ? 'disabled' : ''}>▲</button>
         <button class="small" id="down" ${idx === hunt.stations.length - 1 ? 'disabled' : ''}>▼</button>
         <button class="small" id="dup">⧉ Kopieren</button>
@@ -340,6 +341,7 @@ function viewStation(id) {
       </div>
       <label class="inline"><input type="checkbox" data-k="travel.showDistance"> Entfernung in Metern anzeigen</label>
       <div class="help" id="qrHint"></div>
+      <div id="arrAlias"></div>
       <div class="row" style="margin-top:.6em">
         <div><label>Breitengrad</label><input data-k="travel.lat" data-type="num" id="lat"></div>
         <div><label>Längengrad</label><input data-k="travel.lng" data-type="num" id="lng"></div>
@@ -402,6 +404,7 @@ function viewStation(id) {
       <label>Aufforderung (optional)</label><input data-k="puzzle.prompt" placeholder="Wie lautet das Lösungswort?">
       <div id="pzCode"><label>Richtige Antworten (mehrere mit | trennen – Groß/Klein &amp; Leerzeichen egal)</label><input data-k="puzzle.answers" placeholder="FALKE | der falke"></div>
       <div id="pzQr" class="help"></div>
+      <div id="solAlias"></div>
       <label>Hinweise (einer pro Zeile – werden nacheinander freigegeben)</label>
       <textarea id="hints" rows="3"></textarea>
     </fieldset>
@@ -458,6 +461,8 @@ function viewStation(id) {
     $('#pzQr').innerHTML = s.puzzle.type === 'qr' ? `QR-Code-Inhalt: <code>${s.puzzle.solveCode}</code> – wird unter „Drucken“ erzeugt. Versteckt ihn irgendwo an der Station.` : '';
     $('#qrHint').innerHTML = s.arrival === 'qr' ? `Ankunfts-QR-Code: <code>${s.arrivalCode}</code> – unter „Drucken“ erzeugen und am Zielort befestigen. Die Navigation führt trotzdem zum Kartenpunkt (falls gesetzt).` :
       s.arrival === 'gps' ? 'Tipp: Im Wald ist GPS oft nur auf 10–20 m genau – Radius lieber 25–40 m wählen.' : '';
+    if (s.arrival === 'qr') aliasUi($('#arrAlias'), s, 'arrivalAlias', 'arrivalAliasImg', 'Ankunft'); else $('#arrAlias').innerHTML = '';
+    if (s.puzzle.type === 'qr') aliasUi($('#solAlias'), s.puzzle, 'solveAlias', 'solveAliasImg', 'Lösung'); else $('#solAlias').innerHTML = '';
   }
   updateVis();
 
@@ -493,6 +498,7 @@ function viewStation(id) {
   $('#up').onclick = () => move(-1);
   $('#down').onclick = () => move(1);
   $('#del').onclick = () => { if (confirm('Station löschen?')) { hunt.stations.splice(idx, 1); hunt.markers.forEach(k => { if (k.stationId === s.id) k.stationId = ''; }); SJ.db.del('raw:' + s.id); save(); show(hunt.stations[idx - 1] ? 'st:' + hunt.stations[idx - 1].id : 'game'); } };
+  $('#testSt').onclick = () => openTest(idx);
   $('#dup').onclick = () => {
     const c = JSON.parse(JSON.stringify(s)); c.id = SJ.uid(); c.title += ' (Kopie)'; c.arrivalCode = SJ.code(); c.puzzle.solveCode = SJ.code();
     hunt.stations.splice(idx + 1, 0, c); save(); show('st:' + c.id);
@@ -502,6 +508,73 @@ function viewStation(id) {
 }
 
 /* ------------------------------------------------------------ Aufnahme mit Stimmeffekt */
+/* ---------------------------------------------------------------- Fremde QR-Codes */
+// Erkennt alle QR-Codes auf einem Foto. Liefert eine Liste der Inhalte (ohne Doppelte).
+async function decodeQrPhoto(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
+    const found = new Set();
+    if ('BarcodeDetector' in window) {
+      try { (await new BarcodeDetector({ formats: ['qr_code'] }).detect(img)).forEach(r => r.rawValue && found.add(r.rawValue)); } catch (e) { /* jsQR versuchen */ }
+    }
+    if (!found.size && window.jsQR) {
+      const c = document.createElement('canvas'), ctx = c.getContext('2d', { willReadFrequently: true });
+      const W = img.naturalWidth, H = img.naturalHeight;
+      // Verschiedene Größen und Ausschnitte probieren: kleine Codes auf großen Fotos findet jsQR sonst schlecht
+      const tries = [];
+      for (const size of [1200, 1800, 800, 2600]) tries.push({ x: 0, y: 0, w: W, h: H, size });
+      for (const [fx, fy] of [[0, 0], [.5, 0], [0, .5], [.5, .5], [.25, .25]]) tries.push({ x: W * fx, y: H * fy, w: W / 2, h: H / 2, size: 1200 });
+      let wholeFound = false;
+      for (const t of tries) {
+        if (t.w === W && wholeFound) continue; // ganzes Bild: eine Größe reicht; Ausschnitte immer prüfen (mehrere Codes)
+        const k = Math.min(1, t.size / Math.max(t.w, t.h));
+        c.width = Math.round(t.w * k); c.height = Math.round(t.h * k);
+        ctx.drawImage(img, t.x, t.y, t.w, t.h, 0, 0, c.width, c.height);
+        const r = jsQR(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: 'attemptBoth' });
+        if (r && r.data) { found.add(r.data); if (t.w === W) wholeFound = true; }
+        await new Promise(r2 => setTimeout(r2, 0));
+      }
+    }
+    // Vorschaubild zur Erinnerung (klein, landet mit in der Spieldatei)
+    const c2 = document.createElement('canvas'), k2 = Math.min(1, 320 / Math.max(img.naturalWidth, img.naturalHeight));
+    c2.width = Math.round(img.naturalWidth * k2); c2.height = Math.round(img.naturalHeight * k2);
+    c2.getContext('2d').drawImage(img, 0, 0, c2.width, c2.height);
+    return { codes: [...found], thumb: c2.toDataURL('image/jpeg', .7) };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+// Oberfläche: einen fremden QR-Code (vom Foto oder per Hand) als zusätzliche gültige Lösung verknüpfen
+function aliasUi(box, obj, key, imgKey, what) {
+  const v = obj[key] || '';
+  const short = v.length > 90 ? v.slice(0, 90) + ' …' : v;
+  box.innerHTML = `<div class="card" style="margin-top:.6em;padding:.8em">
+    <b>📷 Fremder QR-Code für die ${what}</b>
+    ${v ? `<div class="row" style="align-items:center;margin-top:.5em">
+        ${obj[imgKey] ? `<img src="${obj[imgKey]}" style="flex:none;max-width:110px;max-height:110px;border-radius:6px">` : ''}
+        <div style="flex:3"><div class="small muted">Gilt zusätzlich zum eigenen Code als ${what}:</div><code style="word-break:break-all">${SJ.esc(short)}</code></div></div>
+      <div class="row" style="margin-top:.5em"><label class="btn small" style="flex:none">📷 Anderes Foto<input type="file" accept="image/*" class="hidden" data-a="photo"></label>
+        <button class="small danger" style="flex:none" data-a="del">Verknüpfung entfernen</button></div>`
+    : `<div class="help">Steht am Ort schon ein QR-Code (Schild, Plakat, Verpackung)? Foto davon wählen – der Editor liest den Inhalt aus, und die App akzeptiert dann genau diesen Code als ${what}.</div>
+      <div class="row" style="margin-top:.5em;align-items:center"><label class="btn small" style="flex:none">📷 Foto wählen<input type="file" accept="image/*" class="hidden" data-a="photo"></label>
+        <input placeholder="… oder Inhalt des Codes einfügen" data-a="txt" style="flex:3"></div>`}
+    <div data-a="pick"></div></div>`;
+  const set = (val, thumb) => { obj[key] = val.trim(); obj[imgKey] = thumb || null; save(); renderNav(); aliasUi(box, obj, key, imgKey, what); toast('Fremder QR-Code verknüpft'); };
+  $('[data-a=photo]', box).onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    toast('Suche QR-Code im Foto …');
+    let res;
+    try { res = await decodeQrPhoto(f); } catch (err) { toast('Foto konnte nicht gelesen werden.'); return; }
+    if (!res.codes.length) { toast('Kein QR-Code erkannt. Näher ran, gerade von vorn und scharf fotografieren – oder den Inhalt per Hand eintragen.', 6000); return; }
+    if (res.codes.length === 1) return set(res.codes[0], res.thumb);
+    $('[data-a=pick]', box).innerHTML = '<div class="small muted" style="margin-top:.5em">Mehrere Codes erkannt – welcher ist gemeint?</div>' +
+      res.codes.map((c, i) => `<button class="small" style="display:block;margin-top:.3em;text-align:left;word-break:break-all" data-i="${i}">${SJ.esc(c.slice(0, 120))}</button>`).join('');
+    $$('[data-i]', box).forEach(b => b.onclick = () => set(res.codes[+b.dataset.i], res.thumb));
+  };
+  const del = $('[data-a=del]', box); if (del) del.onclick = () => { obj[key] = ''; obj[imgKey] = null; save(); aliasUi(box, obj, key, imgKey, what); };
+  const txt = $('[data-a=txt]', box); if (txt) txt.onchange = () => txt.value.trim() && set(txt.value, null);
+}
+
 function recorder(target, rawKey, box) {
   // target: Objekt mit .audio (fertige Aufnahme) und .effect (Stimmeffekt), z. B. station.call oder hunt.introMedia
   let mr = null, chunks = [], t0 = 0, tick = null;
@@ -605,8 +678,8 @@ function viewPrint() {
   const cards = [];
   if (hunt.appUrl) cards.push({ lbl: '🚀 START', sub: 'Mit der Handy-Kamera scannen', txt: hunt.appUrl });
   hunt.stations.forEach((s, i) => {
-    if (s.arrival === 'qr') cards.push({ lbl: `Station ${i + 1}: Ankunft`, sub: s.title, txt: SJ.codeUrl(hunt.appUrl, s.arrivalCode) });
-    if (s.puzzle.type === 'qr') cards.push({ lbl: `Station ${i + 1}: Lösung`, sub: s.title + ' (verstecken!)', txt: SJ.codeUrl(hunt.appUrl, s.puzzle.solveCode) });
+    if (s.arrival === 'qr') cards.push({ lbl: `Station ${i + 1}: Ankunft`, sub: s.title + (s.arrivalAlias ? ' (Ersatz – fremder Code verknüpft)' : ''), txt: SJ.codeUrl(hunt.appUrl, s.arrivalCode) });
+    if (s.puzzle.type === 'qr') cards.push({ lbl: `Station ${i + 1}: Lösung`, sub: s.title + (s.puzzle.solveAlias ? ' (Ersatz – fremder Code verknüpft)' : ' (verstecken!)'), txt: SJ.codeUrl(hunt.appUrl, s.puzzle.solveCode) });
   });
   const roleCards = hunt.items.filter(it => it.name);
   main.innerHTML = `
@@ -732,10 +805,12 @@ $('#importFile').onchange = async e => {
   catch (err) { toast('Datei ungültig: ' + err.message, 4000); }
   e.target.value = '';
 };
-$('#btnTest').onclick = async () => {
+// Testen: Die Spieler-App liest den aktuellen Entwurf direkt aus dem Browser-Speicher (kein Export/Upload nötig).
+async function openTest(startIdx) {
   await SJ.db.set('editorHunt', hunt);
-  window.open('index.html?hunt=editor&fresh=1', 'spieltest');
-};
+  window.open('index.html?hunt=editor&fresh=1' + (startIdx != null ? '&start=' + startIdx : ''), 'spieltest');
+}
+$('#btnTest').onclick = () => openTest(null);
 $('#btnPrint').onclick = () => show('print');
 
 /* ------------------------------------------------------------ Start */

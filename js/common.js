@@ -77,6 +77,8 @@ SJ.newStation = (n = 1) => ({
   // Wie wird die Ankunft erkannt?
   arrival: 'gps',             // gps | qr | button
   arrivalCode: SJ.code(),     // QR-Code für Ankunft
+  arrivalAlias: '',           // optional: Inhalt eines fremden QR-Codes, der ebenfalls als Ankunft zählt
+  arrivalAliasImg: null,      // kleines Vorschaubild des fotografierten Codes (nur zur Erinnerung im Editor)
   // Anruf bei Ankunft
   call: { enabled: false, caller: 'Unbekannt', audio: null, text: '', effect: 'none' },
   // Inhalt an der Station
@@ -84,7 +86,7 @@ SJ.newStation = (n = 1) => ({
   signal: { type: 'none', payload: '', speed: 15 }, // none | morse | tones | dtmf
   unlockTools: [],
   // Rätsel / Aufgabe
-  puzzle: { type: 'none', answers: '', prompt: '', solveCode: SJ.code() }, // none | code | qr | photo
+  puzzle: { type: 'none', answers: '', prompt: '', solveCode: SJ.code(), solveAlias: '', solveAliasImg: null }, // none | code | qr | photo
   hints: [],
   // Belohnung
   reward: { text: '', fragment: '' },
@@ -98,6 +100,7 @@ SJ.validate = h => {
   if (!h.stations.length) add('err', 'Spiel', 'Es gibt noch keine Station.');
   if (!h.emergencyPhone) add('warn', 'Spiel', 'Keine Notfall-Telefonnummer eingetragen.');
   const needsQr = h.stations.some(s => s.arrival === 'qr' || s.puzzle.type === 'qr');
+  if (h.appUrl && /github\.com\//i.test(h.appUrl)) add('err', 'Spiel', `App-Adresse „${h.appUrl}“ zeigt auf das GitHub-Repository, nicht auf die App. Richtig ist die GitHub-Pages-Adresse, z. B. https://NAME.github.io/REPO/ – sonst öffnen die gedruckten QR-Codes nur die GitHub-Seite.`);
   if (needsQr && !h.appUrl) add('info', 'Spiel', 'Keine App-Adresse eingetragen: QR-Codes funktionieren dann nur mit dem Scanner in der App, nicht mit der Handy-Kamera.');
   const codes = {};
   const tools = new Set();
@@ -107,11 +110,13 @@ SJ.validate = h => {
     if (s.arrival === 'gps' && !has) add('err', w, 'Ankunft per GPS, aber kein Punkt auf der Karte gesetzt. In der App erscheint dann nur ein Knopf „Wir sind da“.', s.id);
     if (t.mode !== 'text' && !has) add('warn', w, 'Navigation mit Pfeil bzw. Heiß/Kalt gewählt, aber kein Zielpunkt gesetzt.', s.id);
     if (s.arrival === 'gps' && has && t.radius < 15) add('warn', w, `Radius ${t.radius} m ist für GPS sehr klein. Empfohlen sind mindestens 20 m, im Wald 25–40 m.`, s.id);
-    for (const c of [s.arrival === 'qr' && s.arrivalCode, s.puzzle.type === 'qr' && s.puzzle.solveCode]) {
+    for (const c of [s.arrival === 'qr' && s.arrivalCode, s.puzzle.type === 'qr' && s.puzzle.solveCode,
+      s.arrival === 'qr' && s.arrivalAlias && SJ.normQr(s.arrivalAlias), s.puzzle.type === 'qr' && s.puzzle.solveAlias && SJ.normQr(s.puzzle.solveAlias)]) {
       if (!c) continue;
       if (codes[c]) add('err', w, `QR-Code ${c} wird doppelt verwendet (auch in ${codes[c]}).`, s.id);
       codes[c] = w;
     }
+    if ((s.arrival === 'qr' && s.arrivalAlias) || (s.puzzle.type === 'qr' && s.puzzle.solveAlias)) add('info', w, 'Fremder QR-Code verknüpft: Die Kinder müssen ihn mit dem Scanner in der App scannen. Die normale Handy-Kamera würde dessen Webseite öffnen.', s.id);
     if (s.puzzle.type === 'code' && !SJ.norm(s.puzzle.answers)) add('err', w, 'Aufgabe „Lösungswort“ ohne richtige Antwort. Die Station wäre nicht lösbar.', s.id);
     if (s.signal.type !== 'none' && !s.signal.payload.trim()) add('err', w, 'Signal-Rätsel ohne Inhalt.', s.id);
     if (s.call.enabled && !s.call.audio && !s.call.text.trim()) add('err', w, 'Anruf ohne Aufnahme und ohne Text. Es wäre nichts zu hören.', s.id);
@@ -180,6 +185,12 @@ SJ.checkAnswer = (input, answers) =>
 SJ.extractCode = txt => {
   const m = /[#?&]code=([A-Za-z0-9]+)/.exec(txt || '');
   return (m ? m[1] : (txt || '').trim().replace(/^SJ:/i, '')).toUpperCase();
+};
+/* Fremde QR-Codes: Inhalt vergleichen (ohne Groß/Klein, Leerzeichen am Rand, abschließendes /) */
+SJ.normQr = t => (t || '').trim().replace(/\s+/g, ' ').replace(/\/+$/, '').toUpperCase();
+SJ.qrMatch = (raw, code, alias) => {
+  if (code && SJ.extractCode(raw) === code.toUpperCase()) return true;
+  return !!(alias && alias.trim() && SJ.normQr(raw) === SJ.normQr(alias));
 };
 SJ.codeUrl = (appUrl, code) => (appUrl ? appUrl.replace(/#.*$/, '') + '#code=' + code : 'SJ:' + code);
 

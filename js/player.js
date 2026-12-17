@@ -59,11 +59,18 @@ async function init() {
   $('#ttl').textContent = hunt.title;
 
   const q = new URLSearchParams(location.search);
+  const isTest = q.get('hunt') === 'editor';
   st = (!q.get('fresh') && await SJ.db.get(stateKey)) || freshState();
+  // „Diese Station testen“ aus dem Editor: Intro überspringen, direkt unterwegs zu dieser Station
+  if (q.get('fresh') && q.get('start') != null && hunt.stations.length) {
+    st.idx = Math.max(0, Math.min(+q.get('start') || 0, hunt.stations.length - 1));
+    st.phase = 'travel'; st.introSeen = true; st.start = Date.now();
+  }
   if (q.get('fresh')) { saveState(); history.replaceState(null, '', location.pathname + '?hunt=editor' + location.hash); }
 
   setupTabs();
   setupAdmin();
+  if (isTest) setupTestBar();
   setInterval(updateTop, 1000);
   handleHash();
   window.addEventListener('hashchange', handleHash);
@@ -548,10 +555,10 @@ function handleCode(raw) {
   const code = SJ.extractCode(raw);
   const s = station();
   if (!s || !code) return;
-  if (st.phase === 'travel' && s.arrival === 'qr' && code === s.arrivalCode.toUpperCase()) return arrive();
-  if (st.phase === 'station' && s.puzzle.type === 'qr' && code === s.puzzle.solveCode.toUpperCase()) return solve();
+  if (st.phase === 'travel' && s.arrival === 'qr' && SJ.qrMatch(raw, s.arrivalCode, s.arrivalAlias)) return arrive();
+  if (st.phase === 'station' && s.puzzle.type === 'qr' && SJ.qrMatch(raw, s.puzzle.solveCode, s.puzzle.solveAlias)) return solve();
   // Code einer späteren / früheren Station?
-  const other = hunt.stations.findIndex(x => (x.arrival === 'qr' && x.arrivalCode.toUpperCase() === code) || (x.puzzle.type === 'qr' && x.puzzle.solveCode.toUpperCase() === code));
+  const other = hunt.stations.findIndex(x => (x.arrival === 'qr' && SJ.qrMatch(raw, x.arrivalCode, x.arrivalAlias)) || (x.puzzle.type === 'qr' && SJ.qrMatch(raw, x.puzzle.solveCode, x.puzzle.solveAlias)));
   if (other > st.idx) toast('Dieser Code gehört zu einer späteren Station – noch zu früh!');
   else if (other === st.idx && st.phase === 'travel') toast('Diesen Code braucht ihr erst an der Station. Sucht zuerst den Ankunfts-Code.');
   else if (other === st.idx && st.phase === 'call') toast('Nehmt zuerst den Anruf an.');
@@ -573,7 +580,7 @@ async function scanQr(onCode) {
     <div class="bar"><button id="manual">⌨️ Code eintippen</button><button class="danger" id="close">Abbrechen</button></div>`;
   document.body.appendChild(ov);
   const video = $('video', ov);
-  let stream = null, alive = true;
+  let stream = null, alive = true, frameNo = 0;
   const close = () => { alive = false; if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); };
   $('#close', ov).onclick = close;
   $('#manual', ov).onclick = () => { const c = prompt('Code eingeben:'); if (c) { close(); onCode(c); } };
@@ -592,7 +599,7 @@ async function scanQr(onCode) {
         else {
           const w = Math.min(640, video.videoWidth), h = Math.round(video.videoHeight * w / video.videoWidth);
           canvas.width = w; canvas.height = h; ctx.drawImage(video, 0, 0, w, h);
-          const r = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: 'dontInvert' });
+          const r = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: (frameNo++ % 2) ? 'invertFirst' : 'dontInvert' });
           if (r) txt = r.data;
         }
       } catch (e) { /* weiter versuchen */ }
@@ -737,6 +744,38 @@ function setupAdmin(el = $('#ttl')) {
     if (taps >= 5) { taps = 0; if (prompt('Admin-PIN:') === String(hunt.adminPin)) viewAdmin(); }
   });
 }
+function clearOverlays() {
+  if (ringStop) ringStop(); SJ.audio.stopUrl(); SJ.audio.stopAll();
+  $$('.call, .nord-ov').forEach(c => { $$('video', c).forEach(v => v.pause()); c.remove(); });
+}
+
+/* Testleiste (nur beim Testen aus dem Editor): Ankunft/Lösen/Weiter ohne Admin-PIN */
+function setupTestBar() {
+  document.body.classList.add('test-mode');
+  const bar = document.createElement('div'); bar.className = 'testbar';
+  bar.innerHTML = `<span>🧪 TEST</span><button data-t="arr">📍 Ankunft</button><button data-t="solve">✅ Lösen</button><button data-t="next">⏭ Nächste</button><button data-t="intro">🎬 Intro</button>`;
+  document.body.appendChild(bar);
+  bar.onclick = e => {
+    const t = e.target.closest('button'); if (!t) return;
+    const a = t.dataset.t;
+    if (a === 'intro') { clearOverlays(); st = freshState(); saveState(); tab = 'mission'; return render(); }
+    clearOverlays(); tab = 'mission';
+    if (st.phase === 'intro') { st.introSeen = true; st.start = st.start || Date.now(); st.phase = 'travel'; }
+    if (a === 'arr') {
+      if (st.phase === 'travel') arrive(); else if (st.phase === 'call') { st.phase = 'station'; saveState(); render(); } else { toast('Ihr seid schon an der Station.'); render(); }
+    } else if (a === 'solve') {
+      if (!station() || st.phase === 'finale' || st.phase === 'reward') return render();
+      for (const x of station().unlockTools) if (!st.tools.includes(x)) st.tools.push(x);
+      st.phase = 'station'; solve();
+    } else if (a === 'next') {
+      stopNav();
+      if (st.idx + 1 < hunt.stations.length) { st.idx++; st.phase = 'travel'; }
+      else { st.phase = 'finale'; st.end = st.end || Date.now(); }
+      saveState(); render();
+    }
+  };
+}
+
 function viewAdmin() {
   const m = document.createElement('div'); m.className = 'modal'; m.style.zIndex = 300;
   const s = station();
@@ -754,7 +793,7 @@ function viewAdmin() {
     <button class="big" id="aX">Schließen</button></div>`;
   document.body.appendChild(m);
   const close = () => m.remove();
-  const clearCall = () => { if (ringStop) ringStop(); SJ.audio.stopUrl(); $$('.call, .nord-ov').forEach(c => { $$('video', c).forEach(v => v.pause()); c.remove(); }); };
+  const clearCall = clearOverlays;
   $('#aX', m).onclick = close;
   $('#aArr', m).onclick = () => { close(); if (st.phase === 'intro') { st.start = Date.now(); st.phase = 'travel'; } tab = 'mission'; arrive(); };
   $('#aSolve', m).onclick = () => {

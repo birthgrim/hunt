@@ -254,3 +254,10 @@ button.pulse { animation: pulse 1.2s infinite; }
 .transcript summary { cursor: pointer; color: var(--muted); font-size: .9em; }
 
 .row > .lamp { min-width: 0; }
+
+/* Testleiste beim Testen aus dem Editor */
+.testbar { position: fixed; top: 0; left: 0; right: 0; z-index: 400; display: flex; gap: .3em; align-items: center; padding: calc(.25em + env(safe-area-inset-top)) .4em .25em; background: #6b21a8ee; color: #fff; font-size: .78em; overflow-x: auto; }
+.testbar span { font-weight: 700; padding: 0 .3em; flex: none; }
+.testbar button { flex: none; padding: .35em .6em; font-size: 1em; background: #ffffff22; color: #fff; border: 0; border-radius: 6px; width: auto; }
+body.test-mode { padding-top: 2.3em; }
+body.test-mode .nord-skip, body.test-mode .nord-video .rec-dot { top: 3em; }

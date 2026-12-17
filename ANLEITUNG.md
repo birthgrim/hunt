@@ -107,3 +107,20 @@ Ablauf in der App: Agenten-Login → Eilmeldung → „Nachricht öffnen“ → 
 Das Intro läuft nur beim ersten Start. Danach ist es unter „Akte“ oder auf dem Einsatzbefehl wiederholbar. Spielleitung: 5× auf die Schneeflocke tippen (im Intro) bzw. auf den Titel.
 
 Aus „Station“ wird „Einsatzort“, aus Werkzeuge „Labor“, aus Team „Akte“, aus Anrufen „Funksprüche“. Alles andere funktioniert wie im klassischen Design.
+
+## 6. Fremde QR-Codes verwenden (Schild, Plakat, Verpackung …)
+
+Bei einer Station mit Ankunft „QR-Code“ oder Aufgabe „QR-Code finden“ erscheint der Kasten **📷 Fremder QR-Code**:
+
+1. **Foto wählen** – der Editor liest den Code aus (auch klein, schräg oder hell auf dunkel). Sind mehrere Codes auf dem Foto, wählt ihr den richtigen aus. Klappt es nicht: näher ran, gerade von vorn, scharf – oder den Inhalt per Hand einfügen.
+2. Die App akzeptiert dann **diesen fremden Code und zusätzlich euren eigenen** (der eigene Ausdruck dient als Ersatz, falls das Schild weg oder beschädigt ist).
+3. Wichtig: Die Kinder müssen mit dem **Scanner in der App** scannen. Die normale Handy-Kamera würde die Webseite hinter dem fremden Code öffnen.
+
+Vor dem Spieltag den fremden Code einmal vor Ort mit der App scannen – manche Schilder sind verkratzt oder spiegeln.
+
+## 7. Testen
+
+- **Am Laptop (sofort, ohne Hochladen):** In jeder Station oben **„▶ Diese Station testen“**. Die App öffnet sich in einem neuen Fenster direkt auf dem Weg zu dieser Station – ohne Intro. Oben erscheint eine lila **Testleiste**: 📍 Ankunft, ✅ Lösen, ⏭ Nächste, 🎬 Intro. So geht man alles am Schreibtisch durch, auch GPS-Stationen.
+  „▶ Ganzes Spiel testen“ startet von vorn mit Intro.
+- **Am Handy (draußen, echtes GPS):** Das Handy kennt den Entwurf vom Laptop nicht. Also: Exportieren → `hunt.json` auf GitHub hochladen → App-Adresse auf dem Handy öffnen. (Alternativ den Editor direkt auf dem Handy öffnen und dort „Diese Station testen“.)
+- Nach dem Test am Handy das Spiel über die Spielleitung (5× auf den Titel tippen) zurücksetzen.
