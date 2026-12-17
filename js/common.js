@@ -53,9 +53,14 @@ SJ.newHunt = () => ({
   hintPenaltyMin: 2,
   timeLimitMin: 0,
   theme: { color: '#f5b942', bg: '#14171f' },
+  skin: 'classic',            // classic | nord (Ermittlungssoftware des Nordpol-Geheimdienstes)
+  // Intro vor dem Start: Video + Sprachnachricht (optional, v. a. für das NORD-Design)
+  introMedia: { video: null, audio: null, effect: 'radio', sender: 'NORD-Zentrale', text: '', alert: 'CODE ROT – Prioritätsnachricht der Zentrale', caseNo: 'NP-1912' },
   items: [],
   stations: [],
 });
+
+SJ.SKINS = { classic: 'Klassisch (Schatzsuche)', nord: 'N.O.R.D. – Ermittlungssoftware des Nordpol-Geheimdienstes' };
 
 SJ.newStation = (n = 1) => ({
   id: SJ.uid(),
@@ -120,6 +125,9 @@ SJ.validate = h => {
       if (p.lat != null && SJ.geo.dist(p, t) < (t.radius || 25) && s.arrival === 'gps') add('warn', w, 'Liegt so nah an der vorherigen Station, dass die Ankunft sofort ausgelöst wird.', s.id);
     }
   });
+  if (h.skin === 'nord' && !h.introMedia.video) add('info', 'Intro', 'NORD-Design ohne Intro-Video: Die App springt nach dem Login direkt zur Sprachnachricht.');
+  if (h.skin === 'nord' && !h.introMedia.audio && !h.introMedia.text.trim()) add('warn', 'Intro', 'Keine Intro-Sprachnachricht aufgenommen und kein Sprechtext eingetragen.');
+  if (h.skin === 'nord' && !h.introMedia.audio && h.introMedia.text.trim()) add('info', 'Intro', 'Intro ohne Aufnahme: Der Sprechtext wird von der Computerstimme des Handys vorgelesen.');
   const revealed = new Set(h.stations.flatMap(s => s.reward.reveal || []));
   h.items.filter(it => it.name && !revealed.has(it.id)).forEach(it => add('info', 'Gegenstände', `Die Rolle von „${it.name}“ wird an keiner Station enthüllt.`));
   h.stations.forEach((s, i) => {
@@ -145,6 +153,8 @@ SJ.normalizeHunt = h => {
   const base = SJ.newHunt();
   h = Object.assign(base, h || {});
   h.theme = Object.assign(SJ.newHunt().theme, h.theme || {});
+  h.introMedia = Object.assign(SJ.newHunt().introMedia, h.introMedia || {});
+  if (!SJ.SKINS[h.skin]) h.skin = 'classic';
   h.items = h.items || [];
   h.markers = (h.markers || []).filter(m => m && m.lat != null && m.lng != null); // Verstecke & Notizen aus dem Planungsmodus
   h.track = h.track || [];                                                       // abgelaufener Weg [[lat,lng], …]

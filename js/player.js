@@ -19,6 +19,10 @@ function toast(msg, ms = 2500) {
   document.body.appendChild(t); setTimeout(() => t.remove(), ms);
 }
 const station = () => hunt.stations[st.idx];
+/* Design: klassisch oder NORD-Ermittlungssoftware. L(klassisch, nord) wählt den passenden Text. */
+const NORD = () => !!hunt && hunt.skin === 'nord';
+const L = (classic, nord) => (NORD() ? nord : classic);
+let introVideoUrl = null;
 const saveState = () => SJ.db.set(stateKey, st);
 
 function freshState() {
@@ -46,8 +50,11 @@ async function init() {
   if (!res) return viewImport();
   hunt = SJ.normalizeHunt(res.hunt);
   stateKey = res.key + ':' + SJ.norm(hunt.title);
-  document.documentElement.style.setProperty('--accent', hunt.theme.color);
-  document.documentElement.style.setProperty('--bg', hunt.theme.bg);
+  if (NORD()) setupNordSkin();
+  else {
+    document.documentElement.style.setProperty('--accent', hunt.theme.color);
+    document.documentElement.style.setProperty('--bg', hunt.theme.bg);
+  }
   document.title = hunt.title;
   $('#ttl').textContent = hunt.title;
 
@@ -86,7 +93,7 @@ function updateTop() {
   const n = hunt.stations.length;
   const done = st.phase === 'finale' ? n : st.idx;
   $('#pbar').style.width = (n ? done / n * 100 : 0) + '%';
-  $('#prog').textContent = st.phase === 'intro' ? '' : st.phase === 'finale' ? 'Geschafft!' : `Station ${st.idx + 1}/${n}`;
+  $('#prog').textContent = st.phase === 'intro' ? '' : st.phase === 'finale' ? L('Geschafft!', 'Fall gelöst') : `${L('Station', 'Einsatzort')} ${st.idx + 1}/${n}`;
   const tm = $('#timer');
   if (!st.start) { tm.textContent = ''; return; }
   const fmt = m => { m = Math.max(0, m); const h = Math.floor(m / 60), mm = Math.floor(m % 60), ss = Math.floor(m * 60 % 60); return (h ? h + ':' + String(mm).padStart(2, '0') : mm) + ':' + String(ss).padStart(2, '0'); };
@@ -125,6 +132,7 @@ function viewMission() {
 }
 
 function viewIntro() {
+  if (NORD()) return viewNordIntro();
   view.innerHTML = `
     <div class="card story"><h2>${SJ.esc(hunt.title)}</h2>
       <div class="muted" style="margin-top:-.4em;margin-bottom:.8em">${SJ.esc(hunt.subtitle)}</div>
@@ -136,6 +144,151 @@ function viewIntro() {
     await requestCompass();
     st.start = st.start || Date.now(); st.phase = 'travel'; saveState(); render();
   };
+}
+
+/* ------------------------------------------------------------ NORD: Design & Intro */
+function setupNordSkin() {
+  document.body.classList.add('skin-nord');
+  const meta = $('meta[name=theme-color]'); if (meta) meta.content = '#06100c';
+  const labels = { mission: ['📡', 'Einsatz'], tools: ['🧪', 'Labor'], team: ['🗂️', 'Akte'], sos: ['🆘', 'Notfall'] };
+  $$('#tabbar button').forEach(b => { const l = labels[b.dataset.tab]; if (l) b.innerHTML = `<span class="ic">${l[0]}</span>${l[1]}`; });
+  const sys = document.createElement('div'); sys.className = 'nord-sys'; sys.textContent = 'N.O.R.D. · Ermittlungssystem';
+  $('#ttl').before(sys);
+  const snow = document.createElement('div'); snow.className = 'snow'; document.body.appendChild(snow);
+  // Video einmal als Blob bereitstellen (zuverlässiger auf iPhones als eine data-URL)
+  const v = hunt.introMedia.video;
+  if (v && v.startsWith('data:')) fetch(v).then(r => r.blob()).then(b => { introVideoUrl = URL.createObjectURL(b); }).catch(() => { introVideoUrl = v; });
+  else if (v) introVideoUrl = v; // Dateiname neben index.html, z. B. intro.mp4
+}
+
+const NORD_BOOT = [
+  'Verbindung zur Nordpol-Zentrale …',
+  'Verschlüsselung Eiskristall-256 … ✓',
+  'Agentenstatus: AKTIV ✓',
+  'Einsatzteam identifiziert ✓',
+  '⚠ Neue Nachricht · Priorität ROT',
+];
+
+/* Ablauf: boot (Login) → alert (Eilmeldung) → video → voice (Sprachnachricht) → fertig */
+function runNordIntro(step = 'boot', onDone) {
+  if ($('.nord-ov')) return;
+  const im = hunt.introMedia;
+  const ov = document.createElement('div'); ov.className = 'nord-ov';
+  document.body.appendChild(ov);
+  let video = null, timers = [];
+  const later = (fn, ms) => timers.push(setTimeout(fn, ms));
+  const cleanup = () => {
+    timers.forEach(clearTimeout); SJ.audio.stopAll(); SJ.audio.stopUrl();
+    if ('speechSynthesis' in window) speechSynthesis.cancel();
+    if (video) { video.pause(); video.removeAttribute('src'); video.load(); }
+  };
+  const finish = () => { cleanup(); ov.remove(); if (onDone) onDone(); };
+  const skipBtn = '<button class="small ghost nord-skip" id="skip">Überspringen ›</button>';
+  const wireSkip = () => { const b = $('#skip', ov); if (b) b.onclick = finish; };
+
+  function boot() {
+    ov.innerHTML = `<div class="nord-boot">
+      <div class="nord-logo" id="logo">❄</div>
+      <div class="nord-name">N.O.R.D.</div>
+      <div class="nord-sub">Nordpol-Operations- &amp; Recherchedienst</div>
+      <div class="nord-sub small">Ermittlungssystem · Freigabe nur für Agenten</div>
+      <div class="term" id="term"></div>
+      <div id="loginBox"><button class="primary big" id="login">🔐 Agentenzugang starten</button>
+      <div class="small muted" style="margin-top:.8em">🔊 Ton am Handy laut stellen</div></div></div>`;
+    setupAdmin($('#logo', ov));
+    $('#login', ov).onclick = () => {
+      SJ.audio.ac();
+      $('#loginBox', ov).innerHTML = '';
+      const term = $('#term', ov);
+      NORD_BOOT.forEach((line, i) => later(() => {
+        const d = document.createElement('div'); d.textContent = '> ' + line;
+        if (i === NORD_BOOT.length - 1) d.className = 'red';
+        term.appendChild(d); SJ.audio.tones(i === NORD_BOOT.length - 1 ? 'E5' : 'E6', 40);
+      }, 300 + i * 750));
+      later(alert, 300 + NORD_BOOT.length * 750 + 700);
+    };
+  }
+
+  function alert() {
+    const hasMedia = !!(introVideoUrl || im.audio || im.text.trim());
+    if (!hasMedia) return finish();
+    ov.innerHTML = `<div class="nord-alert">
+      <div class="siren"></div>
+      <div class="nord-tag red">⚠ ${SJ.esc(im.alert || 'Prioritätsnachricht')}</div>
+      <h2>Eingehende Übertragung</h2>
+      <p class="muted">Absender: ${SJ.esc(im.sender || 'NORD-Zentrale')} · Verschlüsselung aufgehoben</p>
+      <button class="primary big pulse" id="open">▶ Nachricht öffnen</button></div>${skipBtn}`;
+    wireSkip();
+    SJ.audio.tones('A5 - E5 - A5 - E5', 10);
+    if (navigator.vibrate) navigator.vibrate([300, 150, 300, 150, 300]);
+    $('#open', ov).onclick = () => { SJ.audio.stopAll(); introVideoUrl ? playVideo() : voice(); };
+  }
+
+  function playVideo() {
+    ov.innerHTML = `<div class="nord-video"><video playsinline preload="auto"></video><div class="rec-dot">● LIVE</div></div>${skipBtn}`;
+    wireSkip();
+    video = $('video', ov);
+    video.src = introVideoUrl;
+    video.onended = voice;
+    video.onerror = voice;
+    // play() direkt im Tipp aufrufen, sonst blockieren manche Handys den Ton
+    const p = video.play();
+    if (p) p.catch(() => {
+      const b = document.createElement('button'); b.className = 'primary big nord-playbtn'; b.textContent = '▶ Video abspielen';
+      b.onclick = () => { b.remove(); video.play().catch(voice); };
+      $('.nord-video', ov).appendChild(b);
+    });
+  }
+
+  function voice() {
+    if (!im.audio && !im.text.trim()) return finish();
+    if (video) { video.onended = null; video.muted = true; video.loop = true; video.classList.add('bg'); video.play().catch(() => {}); }
+    else ov.innerHTML = '';
+    const box = document.createElement('div'); box.className = 'nord-voice';
+    box.innerHTML = `<div class="nord-tag">📡 FUNKSPRUCH · ${SJ.esc(im.sender || 'NORD-Zentrale')}</div>
+      <div class="wave">${Array.from({ length: 11 }, (_, i) => `<i style="animation-delay:${i * .09}s"></i>`).join('')}</div>
+      <div id="vstat" class="small muted">Übertragung läuft …</div><div id="vbtn"></div>`;
+    $$('.nord-video, .nord-voice', ov).forEach(x => { if (x.classList.contains('nord-voice')) x.remove(); });
+    (video ? $('.nord-video', ov) : ov).appendChild(box);
+    if (!video) { ov.insertAdjacentHTML('beforeend', skipBtn); wireSkip(); }
+    const done = () => {
+      const w = $('.wave', box); if (w) w.classList.add('off');
+      $('#vstat', box).textContent = 'Übertragung beendet';
+      $('#vbtn', box).innerHTML = `${im.text.trim() ? `<details class="transcript"><summary>Mitschrift anzeigen</summary><div class="story small">${SJ.rich(im.text)}</div></details>` : ''}
+        <button class="primary big" id="vnext">Weiter zum Einsatzbefehl ›</button>
+        <button class="ghost big small" id="vagain">↻ Nochmal anhören</button>`;
+      $('#vnext', box).onclick = finish;
+      $('#vagain', box).onclick = () => { $('#vbtn', box).innerHTML = ''; $('#vstat', box).textContent = 'Übertragung läuft …'; const w2 = $('.wave', box); if (w2) w2.classList.remove('off'); play(); };
+    };
+    const play = () => {
+      if (im.audio) SJ.audio.playUrl(im.audio, done).catch(() => { if (im.text.trim()) SJ.audio.speak(im.text, done); else done(); });
+      else SJ.audio.speak(im.text, done);
+    };
+    later(play, 400);
+  }
+
+  ({ boot, alert, video: playVideo, voice }[step] || boot)();
+}
+
+function startMission() {
+  SJ.audio.ac(); // Audio freischalten (Browser verlangen einen Tipp)
+  requestCompass().then(() => { st.start = st.start || Date.now(); st.phase = 'travel'; saveState(); render(); });
+}
+
+function viewNordIntro() {
+  const im = hunt.introMedia;
+  if (!st.introSeen) runNordIntro('boot', () => { st.introSeen = true; saveState(); render(); });
+  view.innerHTML = `
+    <div class="card story">
+      <div class="nord-tag">EINSATZBEFEHL · AKTE ${SJ.esc(im.caseNo || '')} · STRENG GEHEIM</div>
+      <h2>${SJ.esc(hunt.title)}</h2>
+      <div class="muted" style="margin-top:-.4em;margin-bottom:.8em">${SJ.esc(hunt.subtitle)}</div>
+      ${SJ.rich(hunt.intro)}</div>
+    <div class="card small muted">Gleich fragt das Handy nach <b>Standort</b>, <b>Kompass</b> und <b>Kamera</b>. Alles erlauben – sonst funktionieren Ortung und Beweis-Scanner nicht. Ton laut lassen!</div>
+    <button class="primary big" id="go">🚨 Einsatz starten</button>
+    ${introVideoUrl || im.video || im.audio || im.text.trim() ? '<button class="ghost big small" id="again">▶ Video &amp; Funkspruch nochmal</button>' : ''}`;
+  $('#go').onclick = startMission;
+  if ($('#again')) $('#again').onclick = () => runNordIntro('alert');
 }
 
 /* ------------------------------------------------------------ Anreise */
@@ -192,15 +345,15 @@ function viewTravel() {
     ${hasTarget && t.mode === 'arrow' ? `
       <div class="nav-arrow"><div class="compass-ring"><span class="n" id="nmark">N</span><div class="arrow" id="arrow"></div></div></div>
       ${t.showDistance ? '<div class="dist" id="dist">…</div>' : ''}
-      <div class="subdist" id="sub">Suche GPS-Signal …</div>` : ''}
+      <div class="subdist" id="sub">${L('Suche GPS-Signal …', 'Peilsender sucht Signal …')}</div>` : ''}
     ${hasTarget && t.mode === 'hotcold' ? `
       <div class="hotcold"><div class="orb" id="orb">?</div></div>
       ${t.showDistance ? '<div class="dist" id="dist">…</div>' : ''}
       <div class="subdist" id="sub">Lauft los – die Farbe verrät, ob ihr näher kommt.</div>` : ''}
     <div class="gpsinfo" id="gpsinfo"></div>
-    ${s.arrival === 'qr' ? '<button class="primary big" id="scan">🔳 QR-Code scannen</button>' : ''}
-    ${s.arrival === 'gps' && hasCoords(s) && !hasTarget ? '<div class="subdist">Die App merkt von selbst, wenn ihr angekommen seid. Lasst sie geöffnet.</div>' : ''}
-    ${s.arrival === 'button' || (s.arrival === 'gps' && !hasCoords(s)) ? '<button class="primary big" id="here">📍 Wir sind da!</button>' : ''}
+    ${s.arrival === 'qr' ? `<button class="primary big" id="scan">🔳 ${L('QR-Code scannen', 'Beweis-Scanner öffnen')}</button>` : ''}
+    ${s.arrival === 'gps' && hasCoords(s) && !hasTarget ? `<div class="subdist">${L('Die App merkt von selbst, wenn ihr angekommen seid. Lasst sie geöffnet.', 'Die Ortung meldet sich, sobald ihr am Einsatzort seid. Lasst die App geöffnet.')}</div>` : ''}
+    ${s.arrival === 'button' || (s.arrival === 'gps' && !hasCoords(s)) ? `<button class="primary big" id="here">📍 ${L('Wir sind da!', 'Einsatzort erreicht')}</button>` : ''}
     ${heading == null && hasTarget && t.mode === 'arrow' ? '<button class="ghost big small" id="cmp">🧭 Kompass aktivieren</button>' : ''}`;
   if (needsGeo(s)) { startGeo(); if (!wakeLock) keepAwake(); }
   if ($('#scan')) $('#scan').onclick = () => scanQr(handleCode);
@@ -229,7 +382,7 @@ function updateNav() {
       const rot = heading != null ? b - heading : b;
       arrow.style.transform = `rotate(${rot}deg)`;
       if (nm) nm.style.display = heading != null ? 'none' : '';
-      if (sub) sub.textContent = heading != null ? 'Folgt dem Pfeil' : `Richtung ${SJ.geo.dir(b)} (${Math.round(b)}°) – Pfeil zeigt relativ zu Norden`;
+      if (sub) sub.textContent = heading != null ? L('Folgt dem Pfeil', 'Peilung aktiv – folgt dem Pfeil') :`Richtung ${SJ.geo.dir(b)} (${Math.round(b)}°) – Pfeil zeigt relativ zu Norden`;
     }
   } else if (t.mode === 'hotcold') {
     if (hcStart == null) hcStart = Math.max(d, 50);
@@ -262,9 +415,9 @@ let ringStop = null;
 function viewCall() {
   if ($('.call')) return;
   const s = station(), c = s.call;
-  const ov = document.createElement('div'); ov.className = 'call';
+  const ov = document.createElement('div'); ov.className = 'call' + (NORD() ? ' nord' : '');
   ov.innerHTML = `
-    <div><div class="avatar">👤</div><div class="who">${SJ.esc(c.caller || 'Unbekannt')}</div><div class="status" id="cst">eingehender Anruf …</div><div id="wave"></div></div>
+    <div>${NORD() ? '<div class="nord-tag" style="margin-bottom:1.2em">NORD-FUNK · VERSCHLÜSSELTE VERBINDUNG</div>' : ''}<div class="avatar">${L('👤', '📡')}</div><div class="who">${SJ.esc(c.caller || 'Unbekannt')}</div><div class="status" id="cst">${L('eingehender Anruf …', 'eingehender Funkspruch …')}</div><div id="wave"></div></div>
     <div class="buttons" id="cbtn">
       <button class="round decline" id="dec">✆</button>
       <button class="round accept" id="acc">✆</button>
@@ -301,14 +454,15 @@ function viewStation() {
   const used = st.hints[s.id] || 0;
   view.innerHTML = `
     <div class="card story">
+      ${NORD() ? `<div class="nord-tag">EINSATZORT ${st.idx + 1} · AKTE ${SJ.esc(hunt.introMedia.caseNo || '')}</div>` : ''}
       <h2>${SJ.esc(s.title)}</h2>
       ${SJ.rich(s.content.text)}
       ${s.content.image ? `<img src="${s.content.image}" alt="">` : ''}
     </div>
-    ${s.call.enabled && (s.call.audio || s.call.text) ? `<div class="card small"><b>📞 ${SJ.esc(s.call.caller)}</b>
+    ${s.call.enabled && (s.call.audio || s.call.text) ? `<div class="card small"><b>${L('📞', '📡')} ${SJ.esc(s.call.caller)}</b>
       ${s.call.text ? `<div class="muted" style="margin-top:.3em">${SJ.rich(s.call.text)}</div>` : ''}
-      ${s.call.audio ? '<button class="small" id="replay" style="margin-top:.5em">▶ Anruf nochmal anhören</button>' : ''}</div>` : ''}
-    ${s.unlockTools.length ? `<div class="card small">🛠️ <b>Neu unter „Werkzeuge“:</b> ${s.unlockTools.map(t => SJ.TOOLS[t]).join(', ')}</div>` : ''}
+      ${s.call.audio ? `<button class="small" id="replay" style="margin-top:.5em">▶ ${L('Anruf', 'Funkspruch')} nochmal anhören</button>` : ''}</div>` : ''}
+    ${s.unlockTools.length ? `<div class="card small">🛠️ <b>${L('Neu unter „Werkzeuge“', 'Neu im Labor')}:</b> ${s.unlockTools.map(t => SJ.TOOLS[t]).join(', ')}</div>` : ''}
     ${signalCard(s)}
     <div class="card" id="pz">
       ${p.prompt ? `<p><b>${SJ.esc(p.prompt)}</b></p>` : ''}
@@ -319,7 +473,7 @@ function viewStation() {
     </div>
     ${s.hints.length ? `<div class="card" id="hintbox">
       ${s.hints.slice(0, used).map((h, i) => `<p><b>Hinweis ${i + 1}:</b> ${SJ.rich(h)}</p>`).join('')}
-      ${used < s.hints.length ? `<button class="ghost big" id="hint">💡 Hinweis holen${hunt.hintPenaltyMin ? ` (+${hunt.hintPenaltyMin} Min.)` : ''}</button>` : ''}
+      ${used < s.hints.length ? `<button class="ghost big" id="hint">💡 ${L('Hinweis holen', 'Analyseabteilung fragen')}${hunt.hintPenaltyMin ? ` (+${hunt.hintPenaltyMin} Min.)` : ''}</button>` : ''}
     </div>` : ''}`;
 
   if ($('#replay')) $('#replay').onclick = () => SJ.audio.playUrl(s.call.audio);
@@ -363,13 +517,12 @@ function viewReward() {
   const roles = (s.reward.reveal || []).map(id => hunt.items.find(i => i.id === id)).filter(Boolean);
   view.innerHTML = `
     <div class="card reward">
-      <div style="font-size:3em">✅</div>
-      <h2>Gelöst!</h2>
+      ${NORD() ? '<div class="stamp ok">SPUR GESICHERT</div>' : '<div style="font-size:3em">✅</div><h2>Gelöst!</h2>'}
       ${s.reward.text ? `<p class="story">${SJ.rich(s.reward.text)}</p>` : ''}
-      ${s.reward.fragment ? `<div class="frag">${SJ.esc(s.reward.fragment)}</div><p class="muted small">Code-Teil gespeichert (siehe „Team“)</p>` : ''}
+      ${s.reward.fragment ? `<div class="frag">${SJ.esc(s.reward.fragment)}</div><p class="muted small">${L('Code-Teil gespeichert (siehe „Team“)', 'Teil des Befreiungscodes gesichert (siehe „Akte“)')}</p>` : ''}
     </div>
-    ${roles.map(r => `<div class="card"><div class="muted small">ROLLE ENTHÜLLT</div><h3>${SJ.esc(r.name)} → ${SJ.esc(r.role)}</h3><div class="story">${SJ.rich(r.desc)}</div></div>`).join('')}
-    <button class="primary big" id="cont">${st.idx + 1 < hunt.stations.length ? 'Weiter zur nächsten Station' : 'Zum Finale!'}</button>`;
+    ${roles.map(r => `<div class="card"><div class="muted small">${L('ROLLE ENTHÜLLT', 'AGENTENROLLE ENTSCHLÜSSELT')}</div><h3>${SJ.esc(r.name)} → ${SJ.esc(r.role)}</h3><div class="story">${SJ.rich(r.desc)}</div></div>`).join('')}
+    <button class="primary big" id="cont">${st.idx + 1 < hunt.stations.length ? L('Weiter zur nächsten Station', 'Weiter zum nächsten Einsatzort') : L('Zum Finale!', 'Zum letzten Einsatz!')}</button>`;
   $('#cont').onclick = () => {
     st.idx++;
     if (st.idx >= hunt.stations.length) { st.phase = 'finale'; st.end = st.end || Date.now(); }
@@ -383,10 +536,10 @@ function viewFinale() {
   const min = Math.round(elapsedMin());
   view.innerHTML = `
     <div class="card reward story">
-      <div style="font-size:3.5em">🏆</div>
+      ${NORD() ? '<div class="stamp ok">FALL ABGESCHLOSSEN</div><div style="font-size:3.5em">🎅</div>' : '<div style="font-size:3.5em">🏆</div>'}
       ${SJ.rich(hunt.finale)}
     </div>
-    ${st.frags.length ? `<div class="card"><div class="muted small">EURE GESAMMELTEN CODE-TEILE</div><div class="frags" style="margin-top:.5em">${st.frags.map(f => `<span>${SJ.esc(f.v)}</span>`).join('')}</div></div>` : ''}
+    ${st.frags.length ? `<div class="card"><div class="muted small">${L('EURE GESAMMELTEN CODE-TEILE', 'BEFREIUNGSCODE')}</div><div class="frags" style="margin-top:.5em">${st.frags.map(f => `<span>${SJ.esc(f.v)}</span>`).join('')}</div></div>` : ''}
     <div class="card small muted">Zeit: ${Math.floor(min / 60)} h ${min % 60} min${st.penalty ? ` (davon ${st.penalty} Strafminuten)` : ''}</div>`;
 }
 
@@ -457,7 +610,7 @@ function signalCard(s, compact) {
   if (!s || s.signal.type === 'none') return '';
   return `<div class="card sigcard"><div class="row" style="align-items:center;flex-wrap:nowrap">
       <div style="flex:1"><b>🔊 Signal ${compact ? 'der Station' : 'empfangen'}</b>
-      ${compact ? '' : '<div class="muted small">Beliebig oft abspielen – und gleichzeitig unter „Werkzeuge“ entschlüsseln.</div>'}</div>
+      ${compact ? '' : `<div class="muted small">Beliebig oft abspielen – und gleichzeitig ${L('unter „Werkzeuge“', 'im „Labor“')} entschlüsseln.</div>`}</div>
       <div class="lamp" style="flex:none"></div></div>
     <div class="row" style="margin-top:.5em">
       <button class="primary sigbtn" style="flex:2">▶ Abspielen</button>
@@ -491,7 +644,7 @@ function viewTools() {
   stopNav();
   if (!st.tools.length) {
     const cur0 = st.phase === 'station' ? station() : null;
-    view.innerHTML = signalCard(cur0, true) + `<div class="card"><h2>🛠️ Werkzeuge</h2><p class="muted">Noch keine Werkzeuge. Sie werden im Laufe der Mission freigeschaltet.</p></div>`;
+    view.innerHTML = signalCard(cur0, true) + `<div class="card"><h2>${L('🛠️ Werkzeuge', '🧪 Labor')}</h2><p class="muted">${L('Noch keine Werkzeuge. Sie werden im Laufe der Mission freigeschaltet.', 'Noch keine Analysewerkzeuge. Die Zentrale schaltet sie im Laufe des Einsatzes frei.')}</p></div>`;
     wireSignal(cur0);
     return;
   }
@@ -543,20 +696,23 @@ function viewTools() {
 function viewTeam() {
   stopNav();
   view.innerHTML = `
-    <div class="card"><h2>🎒 Ausrüstung</h2>
+    ${NORD() ? `<div class="card"><div class="nord-tag">EINSATZAKTE ${SJ.esc(hunt.introMedia.caseNo || '')} · STRENG GEHEIM</div><h2 style="margin-bottom:.2em">${SJ.esc(hunt.title)}</h2><div class="muted small">${SJ.esc(hunt.subtitle)}</div>
+      ${hunt.introMedia.video || hunt.introMedia.audio || hunt.introMedia.text ? '<button class="ghost big small" id="replayIntro">▶ Video &amp; Funkspruch der Zentrale nochmal</button>' : ''}</div>` : ''}
+    <div class="card"><h2>${L('🎒 Ausrüstung', '🎒 Material aus dem NORD-Sack')}</h2>
       ${hunt.items.length ? hunt.items.map(it => {
         const known = st.roles.includes(it.id);
         return `<div class="list-item"><div class="ico">${known ? '✨' : '❔'}</div><div><b>${SJ.esc(it.name)}</b><br>
-          <span class="${known ? '' : 'muted'}">${known ? SJ.esc(it.role) : 'Rolle noch unbekannt …'}</span>
+          <span class="${known ? '' : 'muted'}">${known ? SJ.esc(it.role) : L('Rolle noch unbekannt …', 'Zweck noch nicht entschlüsselt …')}</span>
           ${known && it.desc ? `<div class="small muted">${SJ.rich(it.desc)}</div>` : ''}</div></div>`;
       }).join('') : '<p class="muted">Keine Gegenstände.</p>'}
     </div>
-    <div class="card"><h3>🔢 Gesammelte Code-Teile</h3>
+    <div class="card"><h3>${L('🔢 Gesammelte Code-Teile', '🔢 Befreiungscode (bisher)')}</h3>
       <div class="frags">${st.frags.length ? st.frags.map(f => `<span>${SJ.esc(f.v)}</span>`).join('') : '<span class="muted" style="border:0;background:none;font-weight:400;font-size:1em">noch keine</span>'}</div>
     </div>
-    <div class="card"><h3>📜 Bisherige Stationen</h3>
+    <div class="card"><h3>${L('📜 Bisherige Stationen', '📜 Einsatzprotokoll')}</h3>
       ${hunt.stations.slice(0, st.phase === 'finale' ? hunt.stations.length : st.idx).map((s, i) => `<details><summary>${i + 1}. ${SJ.esc(s.title)}</summary><div class="story small" style="margin:.5em 0">${SJ.rich(s.content.text)}</div></details>`).join('') || '<p class="muted">Noch keine.</p>'}
     </div>`;
+  if ($('#replayIntro')) $('#replayIntro').onclick = () => runNordIntro('alert');
 }
 
 /* ------------------------------------------------------------ Notfall */
@@ -598,7 +754,7 @@ function viewAdmin() {
     <button class="big" id="aX">Schließen</button></div>`;
   document.body.appendChild(m);
   const close = () => m.remove();
-  const clearCall = () => { if (ringStop) ringStop(); SJ.audio.stopUrl(); $$('.call').forEach(c => c.remove()); };
+  const clearCall = () => { if (ringStop) ringStop(); SJ.audio.stopUrl(); $$('.call, .nord-ov').forEach(c => { $$('video', c).forEach(v => v.pause()); c.remove(); }); };
   $('#aX', m).onclick = close;
   $('#aArr', m).onclick = () => { close(); if (st.phase === 'intro') { st.start = Date.now(); st.phase = 'travel'; } tab = 'mission'; arrive(); };
   $('#aSolve', m).onclick = () => {

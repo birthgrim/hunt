@@ -113,6 +113,30 @@ function viewGame() {
       <label>Einleitung (erster Bildschirm der App)</label><textarea data-k="intro" rows="7"></textarea>
       <div class="help">Formatierung: <code>**fett**</code>, <code>_kursiv_</code>, <code>[[Geheimtext]]</code> erscheint leuchtend violett.</div>
     </fieldset>
+    <fieldset><legend>🎄 Design &amp; Intro</legend>
+      <label>Aussehen der Spieler-App</label>
+      <select data-k="skin">${Object.entries(SJ.SKINS).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+      <div id="nordBox">
+        <div class="help">Im NORD-Design startet die App mit einem Agenten-Login, dann kommt eine Eilmeldung, das Video und die Sprachnachricht der Zentrale. Danach sehen die Kinder die Einleitung oben als „Einsatzbefehl“.</div>
+        <button id="nordTpl" class="small" style="margin-top:.6em">✨ Vorlagetexte „Rettet den Weihnachtsmann“ einsetzen</button>
+        <div class="row">
+          <div><label>Aktenzeichen</label><input data-k="introMedia.caseNo" placeholder="NP-1912"></div>
+          <div style="flex:2"><label>Eilmeldung (rote Zeile vor dem Video)</label><input data-k="introMedia.alert"></div>
+        </div>
+        <label>Intro-Video (kurz, Hochformat; wird in die Spieldatei eingebettet)</label>
+        <input type="file" accept="video/*" id="introVid">
+        <div id="introVidPrev"></div>
+        <div class="row">
+          <div><label>Absender der Sprachnachricht</label><input data-k="introMedia.sender" placeholder="NORD-Zentrale"></div>
+          <div><label>Stimmeffekt</label><select data-k="introMedia.effect">${Object.entries(SJ.audio.EFFECTS).map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select></div>
+        </div>
+        <label>Sprachnachricht nach dem Video</label>
+        <div class="rec" id="introRec"></div>
+        <label>Sprechtext (zum Ablesen beim Aufnehmen · Mitschrift in der App · wird vorgelesen, falls keine Aufnahme da ist)</label>
+        <textarea data-k="introMedia.text" rows="6"></textarea>
+        <div class="help">Tipp: Die Aufnahme unter 30 Sekunden halten. Den Effekt könnt ihr nachträglich wechseln, ohne neu aufzunehmen.</div>
+      </div>
+    </fieldset>
     <fieldset><legend>Spielregeln</legend>
       <div class="row">
         <div><label>Zeitlimit (Minuten, 0 = keins)</label><input data-k="timeLimitMin" data-type="num" type="number" min="0"></div>
@@ -139,7 +163,34 @@ function viewGame() {
       <button class="danger" id="reset">Alles löschen &amp; neu beginnen</button>
       <button id="demo">Demo-Spiel laden</button>
     </fieldset>`;
-  bind(main, hunt, k => k === 'title' && renderNav());
+  const nordVis = () => $('#nordBox').classList.toggle('hidden', hunt.skin !== 'nord');
+  bind(main, hunt, k => {
+    if (k === 'title') renderNav();
+    if (k === 'skin') { nordVis(); renderNav(); }
+    if (k === 'introMedia.effect') introRec.rerender();
+  });
+  nordVis();
+  const introRec = recorder(hunt.introMedia, 'raw:intro', $('#introRec'));
+  const showVid = () => {
+    const v = hunt.introMedia.video;
+    $('#introVidPrev').innerHTML = v ? `<video src="${v}" controls playsinline class="thumb" style="max-height:260px"></video>
+      <div class="row" style="align-items:center"><span class="small muted" style="flex:none">${(v.length * 0.75 / 1048576).toFixed(1)} MB</span><button class="small danger" id="rmVid" style="flex:none">Video entfernen</button></div>` : '';
+    if (v) $('#rmVid').onclick = () => { hunt.introMedia.video = null; save(); showVid(); };
+  };
+  $('#introVid').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    const mb = f.size / 1048576;
+    if (mb > 8) { toast(`Das Video ist ${mb.toFixed(1)} MB groß. Bitte unter 8 MB verkleinern, sonst lädt die App unterwegs zu lange.`, 6000); e.target.value = ''; return; }
+    if (mb > 3) toast(`Hinweis: ${mb.toFixed(1)} MB – geht, aber kleiner (1–2 MB) lädt schneller.`, 4500);
+    hunt.introMedia.video = await SJ.blobToDataUrl(f); save(); showVid();
+  };
+  showVid();
+  $('#nordTpl').onclick = () => {
+    if (!confirm('Einleitung, Finale, Sprechtext, Absender und Eilmeldung durch die Vorlage ersetzen? Titel, Stationen und Aufnahmen bleiben.')) return;
+    Object.assign(hunt, NORD_TEMPLATE.hunt);
+    Object.assign(hunt.introMedia, NORD_TEMPLATE.introMedia);
+    save(); show('game'); toast('Vorlage eingesetzt – Texte gern anpassen');
+  };
   $('#reset').onclick = () => { if (confirm('Wirklich das ganze Spiel löschen?')) { hunt = SJ.newHunt(); save(); show('game'); } };
   $('#demo').onclick = async () => {
     if (hunt.stations.length && !confirm('Aktuelles Spiel durch das Demo-Spiel ersetzen?')) return;
@@ -147,6 +198,23 @@ function viewGame() {
     catch (e) { toast('Demo konnte nicht geladen werden'); }
   };
 }
+
+/* Vorlage für das Weihnachts-Escape (NORD-Design) */
+const NORD_TEMPLATE = {
+  hunt: {
+    skin: 'nord',
+    subtitle: 'Einsatz: Rettet den Weihnachtsmann',
+    intro: '**Lage:** Der Weihnachtsmann wurde gefangen genommen. Die Überwachungskamera zeigt ihn in **Zelle A-7**. Wer dahintersteckt, wissen wir noch nicht.\n\n**Euer Auftrag:** Findet die Zelle und befreit ihn – bevor Weihnachten ausfällt.\n\n**Material:** Vor eurer Tür hat der NORD einen **Sack mit Materialien** abgelegt. Alles darin werdet ihr brauchen. Nutzt es weise!\n\nDiese Software führt euch zu den Einsatzorten, empfängt Funksprüche der Zentrale und hilft beim Entschlüsseln. Bleibt immer zusammen und passt im Straßenverkehr aufeinander auf.',
+    finale: '**Zelle A-7 ist offen!**\n\nDer Weihnachtsmann ist frei – Weihnachten ist gerettet. Der NORD dankt euch, Agenten. Ihr wart großartig.\n\nGebt den Befreiungscode am Schloss ein. Was darin liegt, gehört euch.',
+  },
+  introMedia: {
+    sender: 'NORD-Zentrale',
+    alert: 'CODE ROT – Prioritätsnachricht der Zentrale',
+    caseNo: 'NP-1912',
+    effect: 'radio',
+    text: 'Hier spricht die Zentrale des NORD, des Nordpol-Geheimdienstes. Code Rot!\nIhr habt die Aufnahme gesehen: Der Weihnachtsmann ist gefangen, in Zelle A-7.\nWenn wir ihn nicht befreien, fällt Weihnachten dieses Jahr aus.\nIhr seid unser bestes Einsatzteam. Vor eurer Tür haben wir einen Sack mit Materialien abgelegt. Ihr werdet alles brauchen – nutzt es weise.\nDiese Software führt euch. Viel Glück, Agenten. Ende der Übertragung.',
+  },
+};
 
 function viewFinale() {
   main.innerHTML = `
@@ -430,37 +498,37 @@ function viewStation(id) {
     hunt.stations.splice(idx + 1, 0, c); save(); show('st:' + c.id);
   };
 
-  const recUi = recorder(s);
+  const recUi = recorder(s.call, 'raw:' + s.id, $('#rec'));
 }
 
 /* ------------------------------------------------------------ Aufnahme mit Stimmeffekt */
-function recorder(s) {
-  const box = $('#rec');
+function recorder(target, rawKey, box) {
+  // target: Objekt mit .audio (fertige Aufnahme) und .effect (Stimmeffekt), z. B. station.call oder hunt.introMedia
   let mr = null, chunks = [], t0 = 0, tick = null;
 
   async function process(rawBlob) {
     box.innerHTML = '<span class="muted">Effekt wird angewendet …</span>';
     try {
       const buf = await SJ.audio.decode(rawBlob);
-      const out = await SJ.audio.applyEffect(buf, s.call.effect);
-      s.call.audio = await SJ.blobToDataUrl(SJ.audio.toWav(out));
+      const out = await SJ.audio.applyEffect(buf, target.effect);
+      target.audio = await SJ.blobToDataUrl(SJ.audio.toWav(out));
       save();
     } catch (e) { toast('Audio konnte nicht verarbeitet werden: ' + e.message, 4000); }
     render();
   }
 
   function render() {
-    const has = !!s.call.audio;
+    const has = !!target.audio;
     box.innerHTML = `
       <button id="recBtn" class="primary">🎙️ ${has ? 'Neu aufnehmen' : 'Aufnehmen'}</button>
       <label class="btn ghost" style="margin:0;color:var(--text)">📁 Datei<input type="file" accept="audio/*" id="recFile" class="hidden"></label>
       ${has ? `<button id="recPlay">▶ Anhören</button><button id="recDel" class="danger small">✕</button>
-      <span class="small muted">${Math.round(s.call.audio.length * 0.75 / 1024)} KB</span>` : '<span class="small muted">Noch keine Aufnahme</span>'}`;
-    $('#recBtn').onclick = start;
-    $('#recFile').onchange = async e => { const f = e.target.files[0]; if (f) { await SJ.db.set('raw:' + s.id, f); process(f); } };
+      <span class="small muted">${Math.round(target.audio.length * 0.75 / 1024)} KB</span>` : '<span class="small muted">Noch keine Aufnahme</span>'}`;
+    $('#recBtn', box).onclick = start;
+    $('#recFile', box).onchange = async e => { const f = e.target.files[0]; if (f) { await SJ.db.set(rawKey, f); process(f); } };
     if (has) {
-      $('#recPlay').onclick = () => SJ.audio.playUrl(s.call.audio);
-      $('#recDel').onclick = () => { s.call.audio = null; SJ.db.del('raw:' + s.id); save(); render(); };
+      $('#recPlay', box).onclick = () => SJ.audio.playUrl(target.audio);
+      $('#recDel', box).onclick = () => { target.audio = null; SJ.db.del(rawKey); save(); render(); };
     }
   }
 
@@ -473,22 +541,22 @@ function recorder(s) {
     mr.onstop = async () => {
       stream.getTracks().forEach(t => t.stop()); clearInterval(tick);
       const blob = new Blob(chunks, { type: mr.mimeType });
-      await SJ.db.set('raw:' + s.id, blob); // Original behalten, damit der Effekt später gewechselt werden kann
+      await SJ.db.set(rawKey, blob); // Original behalten, damit der Effekt später gewechselt werden kann
       process(blob);
     };
     mr.start(); t0 = Date.now();
     box.innerHTML = `<span class="dot"></span><span id="recT">0 s</span><button id="recStop" class="danger">■ Stopp</button>`;
-    tick = setInterval(() => { const el = $('#recT'); if (el) el.textContent = Math.round((Date.now() - t0) / 1000) + ' s'; }, 250);
-    $('#recStop').onclick = () => mr.stop();
+    tick = setInterval(() => { const el = $('#recT', box); if (el) el.textContent = Math.round((Date.now() - t0) / 1000) + ' s'; }, 250);
+    $('#recStop', box).onclick = () => mr.stop();
   }
 
   render();
   return {
     // Effekt geändert: Original neu verarbeiten
     async rerender() {
-      const raw = await SJ.db.get('raw:' + s.id);
+      const raw = await SJ.db.get(rawKey);
       if (raw) process(raw);
-      else if (s.call.audio) toast('Originalaufnahme nicht mehr vorhanden – bitte neu aufnehmen, um den Effekt zu ändern.', 4000);
+      else if (target.audio) toast('Originalaufnahme nicht mehr vorhanden – bitte neu aufnehmen, um den Effekt zu ändern.', 4000);
     },
   };
 }

@@ -92,3 +92,18 @@ Der Spielstand wird auf dem Handy gespeichert. Auch nach versehentlichem Schlie�
 - QR-Codes am besten mit dem **Scanner in der App** scannen. Ist die App auf einem iPhone auf dem Home-Bildschirm installiert, öffnet die normale Kamera den Code in Safari, und dort beginnt das Spiel von vorn.
 - Die Datei `hunt.json` enthält auch Lösungen und Verstecke. Wer die Adresse kennt, könnte sie lesen.
 - Powerbank mitgeben: GPS und ein dauerhaft eingeschalteter Bildschirm kosten Akku.
+
+## 5. Weihnachts-Escape im NORD-Design
+
+Im Editor unter **Geschichte & Einstellungen → 🎄 Design & Intro**:
+
+1. **Aussehen** auf „N.O.R.D. – Ermittlungssoftware“ stellen.
+2. Optional **„Vorlagetexte einsetzen“**: füllt Einleitung (Einsatzbefehl), Finale, Sprechtext, Absender und Eilmeldung. Titel, Stationen und Aufnahmen bleiben unverändert.
+3. **Intro-Video** wählen (`intro_weihnachtsmann.mp4`, ca. 0,5 MB). Es wird in die Spieldatei eingebettet.
+4. **Sprachnachricht aufnehmen**: Sprechtext ablesen, Stimmeffekt wählen (z. B. Funkgerät). Der Effekt lässt sich nachträglich wechseln.
+5. Exportieren und die `hunt.json` wie gewohnt hochladen.
+
+Ablauf in der App: Agenten-Login → Eilmeldung → „Nachricht öffnen“ → Video → Sprachnachricht → Einsatzbefehl → „Einsatz starten“.
+Das Intro läuft nur beim ersten Start. Danach ist es unter „Akte“ oder auf dem Einsatzbefehl wiederholbar. Spielleitung: 5× auf die Schneeflocke tippen (im Intro) bzw. auf den Titel.
+
+Aus „Station“ wird „Einsatzort“, aus Werkzeuge „Labor“, aus Team „Akte“, aus Anrufen „Funksprüche“. Alles andere funktioniert wie im klassischen Design.
