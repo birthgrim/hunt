@@ -1,0 +1,12 @@
+SO LÄDST DU DIESE VERSION HOCH (Version 8)
+
+1. Zip entpacken. Du siehst direkt index.html, editor.html, plan.html, sw.js, die Ordner js, css, vendor usw.
+2. Im GitHub-Repository (birthgrim/hunt): "Add file" -> "Upload files".
+3. ALLE entpackten Dateien und Ordner auf einmal in das Upload-Fenster ziehen
+   (den INHALT des entpackten Ordners, nicht den Ordner selbst).
+4. "Commit changes". Deine hunt.json im Repository bleibt unverändert – sie ist absichtlich nicht im Zip.
+5. 1–2 Minuten warten, dann den Editor öffnen: neben der Überschrift muss "Version 8" stehen.
+   Falls nicht: Seite neu laden (am Laptop Strg+Shift+R bzw. Cmd+Shift+R).
+6. Im Editor unter "Geschichte & Einstellungen" die App-Adresse korrigieren:
+   https://birthgrim.github.io/hunt/   (prüfen: diese Adresse muss am Handy die App öffnen)
+   Danach exportieren und die neue hunt.json hochladen.

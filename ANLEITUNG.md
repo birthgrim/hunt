@@ -124,3 +124,6 @@ Vor dem Spieltag den fremden Code einmal vor Ort mit der App scannen – manche 
   „▶ Ganzes Spiel testen“ startet von vorn mit Intro.
 - **Am Handy (draußen, echtes GPS):** Das Handy kennt den Entwurf vom Laptop nicht. Also: Exportieren → `hunt.json` auf GitHub hochladen → App-Adresse auf dem Handy öffnen. (Alternativ den Editor direkt auf dem Handy öffnen und dort „Diese Station testen“.)
 - Nach dem Test am Handy das Spiel über die Spielleitung (5× auf den Titel tippen) zurücksetzen.
+- **Fremden QR-Code am Laptop prüfen:** „▶ Diese Station testen“ → in der Testleiste **🖼 Code-Foto** → Foto des Schildes wählen. Die App reagiert genau so, als hätte das Team den Code gescannt. Bei einem falschen Code zeigt sie im Test an, was sie gelesen hat.
+- **Welche Version läuft?** Im Editor steht sie neben der Überschrift, in der App in der Testleiste und im Spielleiter-Menü. Stimmt sie nach dem Hochladen nicht, Seite einmal neu laden.
+- Findet das Team den Lösungs-Code, bevor GPS die Ankunft erkennt (im Wald häufig), kann es unterwegs schon scannen („Beweis schon gefunden? Scannen“). Die App zählt das als Ankunft und Lösung.

@@ -23,10 +23,11 @@ const station = () => hunt.stations[st.idx];
 const NORD = () => !!hunt && hunt.skin === 'nord';
 const L = (classic, nord) => (NORD() ? nord : classic);
 let introVideoUrl = null;
+let isTestMode = false;
 const saveState = () => SJ.db.set(stateKey, st);
 
 function freshState() {
-  return { idx: 0, phase: 'intro', start: null, end: null, penalty: 0, hints: {}, tools: [], frags: [], roles: [], log: [] };
+  return { idx: 0, phase: 'intro', introSeen: false, pendingSolve: false, start: null, end: null, penalty: 0, hints: {}, tools: [], frags: [], roles: [], log: [] };
 }
 
 /* ------------------------------------------------------------ Laden */
@@ -60,6 +61,7 @@ async function init() {
 
   const q = new URLSearchParams(location.search);
   const isTest = q.get('hunt') === 'editor';
+  isTestMode = isTest;
   st = (!q.get('fresh') && await SJ.db.get(stateKey)) || freshState();
   // „Diese Station testen“ aus dem Editor: Intro überspringen, direkt unterwegs zu dieser Station
   if (q.get('fresh') && q.get('start') != null && hunt.stations.length) {
@@ -119,6 +121,10 @@ function setupTabs() {
   });
 }
 function render() {
+  if (st && st.pendingSolve && st.phase === 'station' && station()) {
+    st.pendingSolve = false;
+    if (station().puzzle.type === 'qr') return solve();
+  }
   $$('#tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   updateTop();
   if (tab === 'tools') return viewTools();
@@ -361,9 +367,11 @@ function viewTravel() {
     ${s.arrival === 'qr' ? `<button class="primary big" id="scan">🔳 ${L('QR-Code scannen', 'Beweis-Scanner öffnen')}</button>` : ''}
     ${s.arrival === 'gps' && hasCoords(s) && !hasTarget ? `<div class="subdist">${L('Die App merkt von selbst, wenn ihr angekommen seid. Lasst sie geöffnet.', 'Die Ortung meldet sich, sobald ihr am Einsatzort seid. Lasst die App geöffnet.')}</div>` : ''}
     ${s.arrival === 'button' || (s.arrival === 'gps' && !hasCoords(s)) ? `<button class="primary big" id="here">📍 ${L('Wir sind da!', 'Einsatzort erreicht')}</button>` : ''}
+    ${s.arrival !== 'qr' && s.puzzle.type === 'qr' ? `<button class="ghost big" id="scan2">🔳 ${L('Code schon gefunden? Scannen', 'Beweis schon gefunden? Scannen')}</button>` : ''}
     ${heading == null && hasTarget && t.mode === 'arrow' ? '<button class="ghost big small" id="cmp">🧭 Kompass aktivieren</button>' : ''}`;
   if (needsGeo(s)) { startGeo(); if (!wakeLock) keepAwake(); }
   if ($('#scan')) $('#scan').onclick = () => scanQr(handleCode);
+  if ($('#scan2')) $('#scan2').onclick = () => scanQr(handleCode);
   if ($('#here')) $('#here').onclick = arrive;
   if ($('#cmp')) $('#cmp').onclick = async () => { await requestCompass(); $('#cmp').remove(); };
   hcStart = null;
@@ -556,14 +564,18 @@ function handleCode(raw) {
   const s = station();
   if (!s || !code) return;
   if (st.phase === 'travel' && s.arrival === 'qr' && SJ.qrMatch(raw, s.arrivalCode, s.arrivalAlias)) return arrive();
-  if (st.phase === 'station' && s.puzzle.type === 'qr' && SJ.qrMatch(raw, s.puzzle.solveCode, s.puzzle.solveAlias)) return solve();
+  const isSolve = s.puzzle.type === 'qr' && SJ.qrMatch(raw, s.puzzle.solveCode, s.puzzle.solveAlias);
+  if (st.phase === 'station' && isSolve) return solve();
+  // Lösungs-Code gefunden, bevor GPS die Ankunft erkannt hat: wer den Code hat, ist offensichtlich da
+  if (st.phase === 'travel' && isSolve) { st.pendingSolve = true; return arrive(); }
+  if (st.phase === 'call' && isSolve) { st.pendingSolve = true; saveState(); return toast('Code erkannt! Nehmt zuerst den Funkspruch an.'); }
   // Code einer späteren / früheren Station?
   const other = hunt.stations.findIndex(x => (x.arrival === 'qr' && SJ.qrMatch(raw, x.arrivalCode, x.arrivalAlias)) || (x.puzzle.type === 'qr' && SJ.qrMatch(raw, x.puzzle.solveCode, x.puzzle.solveAlias)));
   if (other > st.idx) toast('Dieser Code gehört zu einer späteren Station – noch zu früh!');
-  else if (other === st.idx && st.phase === 'travel') toast('Diesen Code braucht ihr erst an der Station. Sucht zuerst den Ankunfts-Code.');
+  else if (other === st.idx && st.phase === 'travel') toast('Diesen Code braucht ihr erst an der Station.');
   else if (other === st.idx && st.phase === 'call') toast('Nehmt zuerst den Anruf an.');
   else if (other >= 0) toast('Diesen Code habt ihr schon benutzt.');
-  else toast('Unbekannter Code.');
+  else toast(isTestMode ? `Unbekannter Code. Gelesen: „${String(raw).slice(0, 80)}“` : 'Unbekannter Code.', isTestMode ? 6000 : 2500);
 }
 function handleHash() {
   const m = /code=([A-Za-z0-9]+)/.exec(location.hash);
@@ -588,7 +600,6 @@ async function scanQr(onCode) {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
     video.srcObject = stream; await video.play();
   } catch (e) { toast('Kamera nicht verfügbar – Code bitte eintippen.'); return; }
-  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d', { willReadFrequently: true });
   const det = 'BarcodeDetector' in window ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
   const tick = async () => {
     if (!alive) return;
@@ -597,15 +608,16 @@ async function scanQr(onCode) {
       try {
         if (det) { const r = await det.detect(video); if (r[0]) txt = r[0].rawValue; }
         else {
-          const w = Math.min(640, video.videoWidth), h = Math.round(video.videoHeight * w / video.videoWidth);
-          canvas.width = w; canvas.height = h; ctx.drawImage(video, 0, 0, w, h);
-          const r = jsQR(ctx.getImageData(0, 0, w, h).data, w, h, { inversionAttempts: (frameNo++ % 2) ? 'invertFirst' : 'dontInvert' });
-          if (r) txt = r.data;
+          // abwechselnd verschiedene Größen und der mittlere Bildteil: so klappt es nah und fern, auch bei Stoff/Rauschen
+          const vw = video.videoWidth, vh = video.videoHeight, n = frameNo++;
+          const plan = [[480, 0], [640, 0], [360, 0], [480, 1], [800, 0], [640, 1]][n % 6];
+          const inv = (n >> 1) % 2 ? 'invertFirst' : 'dontInvert';
+          txt = plan[1] ? SJ.qrTry(video, vw * .2, vh * .2, vw * .6, vh * .6, plan[0], inv) : SJ.qrTry(video, 0, 0, vw, vh, plan[0], inv);
         }
       } catch (e) { /* weiter versuchen */ }
       if (txt) { if (navigator.vibrate) navigator.vibrate(100); close(); onCode(txt); return; }
     }
-    setTimeout(tick, 200);
+    setTimeout(tick, det ? 200 : 60);
   };
   tick();
 }
@@ -753,8 +765,22 @@ function clearOverlays() {
 function setupTestBar() {
   document.body.classList.add('test-mode');
   const bar = document.createElement('div'); bar.className = 'testbar';
-  bar.innerHTML = `<span>🧪 TEST</span><button data-t="arr">📍 Ankunft</button><button data-t="solve">✅ Lösen</button><button data-t="next">⏭ Nächste</button><button data-t="intro">🎬 Intro</button>`;
+  bar.innerHTML = `<span>🧪 TEST v${SJ.VERSION}</span><button data-t="arr">📍 Ankunft</button><button data-t="solve">✅ Lösen</button><label class="tb">🖼 Code-Foto<input type="file" accept="image/*" hidden></label><button data-t="next">⏭ Nächste</button><button data-t="intro">🎬 Intro</button>`;
   document.body.appendChild(bar);
+  // Code-Foto: ein Foto eines QR-Codes so prüfen, als hätte man ihn mit dem Scanner gescannt
+  $('input', bar).onchange = async e => {
+    const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    clearOverlays();
+    if (st.phase === 'intro') { st.introSeen = true; st.start = st.start || Date.now(); st.phase = 'travel'; saveState(); }
+    tab = 'mission'; render();
+    toast('Lese Code aus Foto …');
+    try {
+      const r = await SJ.decodeQrImage(f);
+      if (!r.codes.length) return toast('Auf dem Foto wurde kein QR-Code erkannt.', 4000);
+      toast('Gelesen: „' + r.codes[0].slice(0, 60) + '“', 2000);
+      setTimeout(() => handleCode(r.codes[0]), 900);
+    } catch (err) { toast('Foto nicht lesbar: ' + err.message, 4000); }
+  };
   bar.onclick = e => {
     const t = e.target.closest('button'); if (!t) return;
     const a = t.dataset.t;
@@ -780,7 +806,7 @@ function viewAdmin() {
   const m = document.createElement('div'); m.className = 'modal'; m.style.zIndex = 300;
   const s = station();
   m.innerHTML = `<div class="card"><h2>🔧 Spielleitung</h2>
-    <p class="small muted">Phase: ${st.phase} · Station ${st.idx + 1}</p>
+    <p class="small muted">Phase: ${st.phase} · Station ${st.idx + 1} · App-Version ${SJ.VERSION}</p>
     ${s ? `<p class="small">Lösung: <code>${SJ.esc(s.puzzle.type === 'code' ? s.puzzle.answers : s.puzzle.type)}</code></p>` : ''}
     <button class="big" id="aArr">📍 Ankunft auslösen</button>
     <button class="big" id="aSolve">✅ Aktuelle Station lösen</button>

@@ -192,6 +192,73 @@ SJ.qrMatch = (raw, code, alias) => {
   if (code && SJ.extractCode(raw) === code.toUpperCase()) return true;
   return !!(alias && alias.trim() && SJ.normQr(raw) === SJ.normQr(alias));
 };
+SJ.VERSION = '8';
+
+/* ---------------------------------------------------------------- QR-Erkennung
+   Erfahrung mit echten Fotos (Stoff-Banner, Abendlicht): jsQR liest Codes am zuverlässigsten, wenn das Bild
+   SAUBER (gemittelt, nicht nur Pixel ausgelassen) auf wenige hundert Pixel verkleinert wird. Große Bilder oder
+   grob verkleinerte scheitern an Struktur und Rauschen. Deshalb: stufenweise halbieren, mehrere kleine Größen. */
+SJ.qrShrink = (src, sx, sy, sw, sh, tw) => {
+  let cur = src, cx = sx, cy = sy, cw = sw, ch = sh;
+  const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; return [c, g]; };
+  while (cw / 2 >= tw) { // halbieren mittelt sauber, auch in Browsern ohne gute Verkleinerung
+    const nw = Math.round(cw / 2), nh = Math.round(ch / 2), [c, g] = mk(nw, nh);
+    g.drawImage(cur, cx, cy, cw, ch, 0, 0, nw, nh); cur = c; cx = 0; cy = 0; cw = nw; ch = nh;
+  }
+  const k = Math.min(1, tw / cw), w = Math.max(1, Math.round(cw * k)), h = Math.max(1, Math.round(ch * k)), [c, g] = mk(w, h);
+  g.drawImage(cur, cx, cy, cw, ch, 0, 0, w, h);
+  return { data: g.getImageData(0, 0, w, h).data, w, h };
+};
+SJ.qrTry = (src, sx, sy, sw, sh, tw, inversion = 'attemptBoth') => {
+  if (!window.jsQR) return null;
+  const f = SJ.qrShrink(src, sx, sy, sw, sh, tw);
+  const r = jsQR(f.data, f.w, f.h, { inversionAttempts: inversion });
+  return r && r.data ? r.data : null;
+};
+/* QR-Codes auf einem Foto erkennen (Editor: fremde Codes verknüpfen · App-Testmodus: Code-Foto prüfen) */
+SJ.decodeQrImage = async function (file) {
+  // createImageBitmap berücksichtigt die Drehung aus den Kamera-Daten (Hochformat-Fotos vom Handy)
+  let img;
+  try { img = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch (e) {
+    const url = URL.createObjectURL(file);
+    img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Bild nicht lesbar')); i.src = url; });
+  }
+  const W0 = img.width || img.naturalWidth, H0 = img.height || img.naturalHeight;
+  const found = new Set();
+  if ('BarcodeDetector' in window) {
+    try { (await new BarcodeDetector({ formats: ['qr_code'] }).detect(img)).forEach(r => r.rawValue && found.add(r.rawValue)); } catch (e) { /* jsQR */ }
+  }
+  const pause = () => new Promise(r => setTimeout(r, 0));
+  // Riesige Handyfotos (z. B. 24 MP) einmal sauber auf ca. 1600 px vorverkleinern – alle Versuche arbeiten damit
+  const pre = SJ.qrShrink(img, 0, 0, W0, H0, 1600);
+  const base = document.createElement('canvas'); base.width = pre.w; base.height = pre.h;
+  base.getContext('2d').putImageData(new ImageData(pre.data, pre.w, pre.h), 0, 0);
+  const W = base.width, H = base.height;
+  if (window.jsQR) {
+    // 1) ganzes Bild, kleine Größen zuerst (schnell und am zuverlässigsten)
+    for (const tw of [500, 640, 400, 800, 320, 1000]) {
+      const c = SJ.qrTry(base, 0, 0, W, H, tw); await pause();
+      if (c) { found.add(c); break; }
+    }
+    // 2) Ausschnitte: findet kleine Codes auf großen Fotos und weitere Codes auf demselben Foto
+    // Schon einen Code gefunden? Dann nur kurz die vier Viertel nach weiteren Codes absuchen (schnell).
+    const quick = found.size > 0;
+    const crops = quick ? [[0, 0], [.5, 0], [0, .5], [.5, .5]] : [[0, 0], [.5, 0], [0, .5], [.5, .5], [.25, .25], [.25, 0], [.25, .5], [0, .25], [.5, .25]];
+    for (const [fx, fy] of crops) {
+      for (const tw of quick ? [500] : [500, 700]) {
+        const c = SJ.qrTry(base, W * fx, H * fy, W / 2, H / 2, tw); await pause();
+        if (c) { found.add(c); break; }
+      }
+    }
+  }
+  const t = SJ.qrShrink(base, 0, 0, W, H, 320);
+  const c2 = document.createElement('canvas'); c2.width = t.w; c2.height = t.h;
+  c2.getContext('2d').putImageData(new ImageData(t.data, t.w, t.h), 0, 0);
+  if (img.close) img.close();
+  return { codes: [...found], thumb: c2.toDataURL('image/jpeg', .7) };
+};
+
 SJ.codeUrl = (appUrl, code) => (appUrl ? appUrl.replace(/#.*$/, '') + '#code=' + code : 'SJ:' + code);
 
 /* ---------------------------------------------------------------- Geo */

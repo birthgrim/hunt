@@ -509,41 +509,6 @@ function viewStation(id) {
 
 /* ------------------------------------------------------------ Aufnahme mit Stimmeffekt */
 /* ---------------------------------------------------------------- Fremde QR-Codes */
-// Erkennt alle QR-Codes auf einem Foto. Liefert eine Liste der Inhalte (ohne Doppelte).
-async function decodeQrPhoto(file) {
-  const url = URL.createObjectURL(file);
-  try {
-    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = url; });
-    const found = new Set();
-    if ('BarcodeDetector' in window) {
-      try { (await new BarcodeDetector({ formats: ['qr_code'] }).detect(img)).forEach(r => r.rawValue && found.add(r.rawValue)); } catch (e) { /* jsQR versuchen */ }
-    }
-    if (!found.size && window.jsQR) {
-      const c = document.createElement('canvas'), ctx = c.getContext('2d', { willReadFrequently: true });
-      const W = img.naturalWidth, H = img.naturalHeight;
-      // Verschiedene Größen und Ausschnitte probieren: kleine Codes auf großen Fotos findet jsQR sonst schlecht
-      const tries = [];
-      for (const size of [1200, 1800, 800, 2600]) tries.push({ x: 0, y: 0, w: W, h: H, size });
-      for (const [fx, fy] of [[0, 0], [.5, 0], [0, .5], [.5, .5], [.25, .25]]) tries.push({ x: W * fx, y: H * fy, w: W / 2, h: H / 2, size: 1200 });
-      let wholeFound = false;
-      for (const t of tries) {
-        if (t.w === W && wholeFound) continue; // ganzes Bild: eine Größe reicht; Ausschnitte immer prüfen (mehrere Codes)
-        const k = Math.min(1, t.size / Math.max(t.w, t.h));
-        c.width = Math.round(t.w * k); c.height = Math.round(t.h * k);
-        ctx.drawImage(img, t.x, t.y, t.w, t.h, 0, 0, c.width, c.height);
-        const r = jsQR(ctx.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { inversionAttempts: 'attemptBoth' });
-        if (r && r.data) { found.add(r.data); if (t.w === W) wholeFound = true; }
-        await new Promise(r2 => setTimeout(r2, 0));
-      }
-    }
-    // Vorschaubild zur Erinnerung (klein, landet mit in der Spieldatei)
-    const c2 = document.createElement('canvas'), k2 = Math.min(1, 320 / Math.max(img.naturalWidth, img.naturalHeight));
-    c2.width = Math.round(img.naturalWidth * k2); c2.height = Math.round(img.naturalHeight * k2);
-    c2.getContext('2d').drawImage(img, 0, 0, c2.width, c2.height);
-    return { codes: [...found], thumb: c2.toDataURL('image/jpeg', .7) };
-  } finally { URL.revokeObjectURL(url); }
-}
-
 // Oberfläche: einen fremden QR-Code (vom Foto oder per Hand) als zusätzliche gültige Lösung verknüpfen
 function aliasUi(box, obj, key, imgKey, what) {
   const v = obj[key] || '';
@@ -553,6 +518,7 @@ function aliasUi(box, obj, key, imgKey, what) {
     ${v ? `<div class="row" style="align-items:center;margin-top:.5em">
         ${obj[imgKey] ? `<img src="${obj[imgKey]}" style="flex:none;max-width:110px;max-height:110px;border-radius:6px">` : ''}
         <div style="flex:3"><div class="small muted">Gilt zusätzlich zum eigenen Code als ${what}:</div><code style="word-break:break-all">${SJ.esc(short)}</code></div></div>
+      <div class="help" style="margin-top:.4em">Prüfen: „▶ Diese Station testen“ → in der lila Testleiste „🖼 Code-Foto“ und dasselbe Foto wählen. Unterwegs mit dem Scanner <b>in der App</b> scannen, nicht mit der Handy-Kamera.</div>
       <div class="row" style="margin-top:.5em"><label class="btn small" style="flex:none">📷 Anderes Foto<input type="file" accept="image/*" class="hidden" data-a="photo"></label>
         <button class="small danger" style="flex:none" data-a="del">Verknüpfung entfernen</button></div>`
     : `<div class="help">Steht am Ort schon ein QR-Code (Schild, Plakat, Verpackung)? Foto davon wählen – der Editor liest den Inhalt aus, und die App akzeptiert dann genau diesen Code als ${what}.</div>
@@ -564,7 +530,7 @@ function aliasUi(box, obj, key, imgKey, what) {
     const f = e.target.files[0]; if (!f) return;
     toast('Suche QR-Code im Foto …');
     let res;
-    try { res = await decodeQrPhoto(f); } catch (err) { toast('Foto konnte nicht gelesen werden.'); return; }
+    try { res = await SJ.decodeQrImage(f); } catch (err) { toast('Foto konnte nicht gelesen werden.'); return; }
     if (!res.codes.length) { toast('Kein QR-Code erkannt. Näher ran, gerade von vorn und scharf fotografieren – oder den Inhalt per Hand eintragen.', 6000); return; }
     if (res.codes.length === 1) return set(res.codes[0], res.thumb);
     $('[data-a=pick]', box).innerHTML = '<div class="small muted" style="margin-top:.5em">Mehrere Codes erkannt – welcher ist gemeint?</div>' +
@@ -806,14 +772,20 @@ $('#importFile').onchange = async e => {
   e.target.value = '';
 };
 // Testen: Die Spieler-App liest den aktuellen Entwurf direkt aus dem Browser-Speicher (kein Export/Upload nötig).
-async function openTest(startIdx) {
-  await SJ.db.set('editorHunt', hunt);
-  window.open('index.html?hunt=editor&fresh=1' + (startIdx != null ? '&start=' + startIdx : ''), 'spieltest');
+function openTest(startIdx) {
+  // Fenster SOFORT im Klick öffnen – sonst blockieren Safari/Firefox es als Popup
+  const url = 'index.html?hunt=editor&fresh=1' + (startIdx != null ? '&start=' + startIdx : '');
+  const w = window.open('', 'spieltest');
+  SJ.db.set('editorHunt', JSON.parse(JSON.stringify(hunt))).then(() => {
+    if (w) { w.location.href = url; w.focus(); }
+    else { toast('Das Testfenster wurde blockiert – die App öffnet sich in diesem Tab. Zurück zum Editor mit „Zurück“.', 5000); setTimeout(() => { location.href = url; }, 1200); }
+  }).catch(e => { if (w) w.close(); toast('Speichern für den Test fehlgeschlagen: ' + e.message, 6000); });
 }
 $('#btnTest').onclick = () => openTest(null);
 $('#btnPrint').onclick = () => show('print');
 
 /* ------------------------------------------------------------ Start */
+$('#ver').textContent = 'Version ' + SJ.VERSION;
 (async () => {
   const stored = await SJ.db.get('editorHunt').catch(() => null);
   if (stored) hunt = SJ.normalizeHunt(stored);
