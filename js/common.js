@@ -133,6 +133,13 @@ SJ.validate = h => {
   if (h.skin === 'nord' && !h.introMedia.video) add('info', 'Intro', 'NORD-Design ohne Intro-Video: Die App springt nach dem Login direkt zur Sprachnachricht.');
   if (h.skin === 'nord' && !h.introMedia.audio && !h.introMedia.text.trim()) add('warn', 'Intro', 'Keine Intro-Sprachnachricht aufgenommen und kein Sprechtext eingetragen.');
   if (h.skin === 'nord' && !h.introMedia.audio && h.introMedia.text.trim()) add('info', 'Intro', 'Intro ohne Aufnahme: Der Sprechtext wird von der Computerstimme des Handys vorgelesen.');
+  const relSeen = {};
+  h.stations.forEach((s, i) => {
+    const c = SJ.normRelease(s.releaseCode); if (!c) return;
+    if (relSeen[c] != null) add('err', `Station ${i + 1}`, `Freigabe-Code „${c}“ gibt es auch bei Station ${relSeen[c] + 1}. Bitte einen ändern.`, s.id);
+    else relSeen[c] = i;
+    if (c.length < 4) add('warn', `Station ${i + 1}`, 'Freigabe-Code ist sehr kurz – lässt sich leicht erraten.', s.id);
+  });
   const revealed = new Set(h.stations.flatMap(s => s.reward.reveal || []));
   h.items.filter(it => it.name && !revealed.has(it.id)).forEach(it => add('info', 'Gegenstände', `Die Rolle von „${it.name}“ wird an keiner Station enthüllt.`));
   h.stations.forEach((s, i) => {
@@ -154,6 +161,13 @@ SJ.TOOLS = {
 };
 
 /* Lücken in alten Spielständen auffüllen */
+/* Freigabe-Codes: 4 Ziffern, fest aus der Stations-ID abgeleitet (Editor und App kommen ohne Abgleich auf denselben Code) */
+SJ.releaseDefault = (id, salt = '') => {
+  let h = 2166136261; for (const ch of String(id) + salt) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619) >>> 0; }
+  return String(1000 + (h % 9000));
+};
+SJ.normRelease = v => String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
 SJ.normalizeHunt = h => {
   const base = SJ.newHunt();
   h = Object.assign(base, h || {});
@@ -171,6 +185,13 @@ SJ.normalizeHunt = h => {
     o.unlockTools = s.unlockTools || [];
     return o;
   });
+  // Jede Station hat einen Freigabe-Code (eindeutig)
+  const usedRel = new Set();
+  for (const o of h.stations) {
+    let c = SJ.normRelease(o.releaseCode), k = 0;
+    if (!c) { c = SJ.releaseDefault(o.id); while (usedRel.has(c)) c = SJ.releaseDefault(o.id, String(++k)); o.releaseCode = c; }
+    usedRel.add(c);
+  }
   return h;
 };
 
@@ -192,7 +213,7 @@ SJ.qrMatch = (raw, code, alias) => {
   if (code && SJ.extractCode(raw) === code.toUpperCase()) return true;
   return !!(alias && alias.trim() && SJ.normQr(raw) === SJ.normQr(alias));
 };
-SJ.VERSION = '14';
+SJ.VERSION = '15';
 
 /* ---------------------------------------------------------------- QR-Erkennung
    Erfahrung mit echten Fotos (Stoff-Banner, Abendlicht): jsQR liest Codes am zuverlässigsten, wenn das Bild

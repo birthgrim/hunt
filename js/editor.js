@@ -407,6 +407,9 @@ function viewStation(id) {
       <div id="solAlias"></div>
       <label>Hinweise (einer pro Zeile – werden nacheinander freigegeben)</label>
       <textarea id="hints" rows="3"></textarea>
+      <label>🔓 Freigabe-Code (geheim – nur für dich)</label>
+      <div class="row" style="align-items:center"><input data-k="releaseCode" inputmode="numeric" style="flex:2;font-size:1.2em;letter-spacing:.15em"><button class="small" id="relNew" style="flex:none">Neuer Code</button></div>
+      <div class="help">Geht hier etwas schief (Handy aus, GPS verpasst, Code-Schild weg), nennst du dem Team am Telefon diesen Code. Es gibt ihn unter „Notfall“ ein (oder ins Lösungsfeld), und die Station gilt als gelöst – mit Code-Teil und Rollen. Gilt nur für diese Station. Alle Codes stehen auf dem Spickzettel im Druckbogen.</div>
     </fieldset>
 
     <fieldset><legend>⑥ Belohnung</legend>
@@ -502,7 +505,13 @@ function viewStation(id) {
   $('#up').onclick = () => move(-1);
   $('#down').onclick = () => move(1);
   $('#del').onclick = () => { if (confirm('Station löschen?')) { hunt.stations.splice(idx, 1); hunt.markers.forEach(k => { if (k.stationId === s.id) k.stationId = ''; }); SJ.db.del('raw:' + s.id); save(); show(hunt.stations[idx - 1] ? 'st:' + hunt.stations[idx - 1].id : 'game'); } };
+  if (!s.releaseCode) { s.releaseCode = SJ.releaseDefault(s.id); $('[data-k=releaseCode]').value = s.releaseCode; save(); }
   $('#testSt').onclick = () => openTest(idx);
+  $('#relNew').onclick = () => {
+    const used = new Set(hunt.stations.filter(x => x !== s).map(x => SJ.normRelease(x.releaseCode)));
+    let c; do { c = String(1000 + Math.floor(Math.random() * 9000)); } while (used.has(c));
+    s.releaseCode = c; $('[data-k=releaseCode]').value = c; save(); toast('Neuer Freigabe-Code: ' + c);
+  };
   $('#dup').onclick = () => {
     const c = JSON.parse(JSON.stringify(s)); c.id = SJ.uid(); c.title += ' (Kopie)'; c.arrivalCode = SJ.code(); c.puzzle.solveCode = SJ.code();
     hunt.stations.splice(idx + 1, 0, c); save(); show('st:' + c.id);
@@ -665,6 +674,16 @@ function viewPrint() {
     ${roleCards.length ? `<div class="printpage"><h3 class="noprint">Anhänger für die Gegenstände</h3><div class="qrgrid">
       ${roleCards.map((it, i) => `<div class="qrcard"><div class="sub">Gegenstand ${i + 1}</div><div class="lbl" style="font-size:1.6em;margin:.4em 0">${SJ.esc(it.name)}</div><div class="sub">Deine Rolle wird sich zeigen …</div></div>`).join('')}
     </div></div>` : ''}`;
+  // Spickzettel für die Spielleitung (geheim!)
+  const sol = s => s.puzzle.type === 'code' ? (s.puzzle.answers || '–') : s.puzzle.type === 'qr' ? 'QR-Code scannen' + (s.puzzle.solveAlias ? ' (auch fremder Code)' : '') : s.puzzle.type === 'photo' ? 'Beweisfoto' : 'Weiter';
+  main.insertAdjacentHTML('beforeend', `<div class="printpage"><h3 class="noprint">Spickzettel für die Spielleitung</h3>
+    <div class="qrcard" style="text-align:left;border-style:solid"><div class="lbl">🔒 Spickzettel Spielleitung: ${SJ.esc(hunt.title)}</div>
+    <div class="sub" style="margin:.3em 0 .8em">Nicht den Kindern zeigen. Freigabe-Code am Telefon nennen → Team gibt ihn unter „Notfall“ ein → Station gilt als gelöst.</div>
+    <table class="cheat"><tr><th>#</th><th>Station</th><th>Freigabe-Code</th><th>Lösung</th><th>Code-Teil</th></tr>
+    ${hunt.stations.map((s, i) => `<tr><td>${i + 1}</td><td>${SJ.esc(s.title)}</td><td class="rc">${SJ.esc(s.releaseCode || '')}</td><td>${SJ.esc(sol(s))}</td><td>${SJ.esc(s.reward.fragment || '')}</td></tr>`).join('')}
+    </table>
+    <div style="margin-top:.8em">Admin-PIN der App: <b>${SJ.esc(hunt.adminPin || '–')}</b> &nbsp;·&nbsp; Spielleitung öffnen: 5× auf den Titel tippen${hunt.emergencyPhone ? ` &nbsp;·&nbsp; Notfallnummer in der App: ${SJ.esc(hunt.emergencyPhone)}` : ''}</div>
+    </div></div>`);
   const act = [];
   hunt.stations.forEach((s, i) => {
     const todo = [];

@@ -1,5 +1,5 @@
 /* Offline-Cache: immer zuerst das Netz (damit Änderungen sofort ankommen), bei Funkloch der Cache */
-const CACHE = 'schatzsuche-v14';
+const CACHE = 'schatzsuche-v15';
 const FILES = ['./', 'index.html', 'css/style.css', 'js/common.js', 'js/player.js', 'vendor/jsQR.js', 'plan.html', 'js/plan.js', 'vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css', 'manifest.json', 'icon.svg', 'hunt.json'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(self.clients.claim()); });

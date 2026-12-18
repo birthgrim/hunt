@@ -127,3 +127,16 @@ Vor dem Spieltag den fremden Code einmal vor Ort mit der App scannen – manche 
 - **Fremden QR-Code am Laptop prüfen:** „▶ Diese Station testen“ → in der Testleiste **🖼 Code-Foto** → Foto des Schildes wählen. Die App reagiert genau so, als hätte das Team den Code gescannt. Bei einem falschen Code zeigt sie im Test an, was sie gelesen hat.
 - **Welche Version läuft?** Im Editor steht sie neben der Überschrift, in der App in der Testleiste und im Spielleiter-Menü. Stimmt sie nach dem Hochladen nicht, Seite einmal neu laden.
 - Findet das Team den Lösungs-Code, bevor GPS die Ankunft erkennt (im Wald häufig): Spielleitung öffnen (5× auf den Titel tippen) → „Lösungs-Code schon jetzt scannen“. Zählt als Ankunft und Lösung.
+
+## 8. Freigabe-Codes (Notfall-Joker der Spielleitung)
+
+Jede Station hat einen geheimen, vierstelligen **Freigabe-Code** (im Editor beim Rätsel, änderbar mit „Neuer Code“).
+Alle Codes stehen auf dem **Spickzettel** im Druckbogen – zusammen mit Lösungen, Code-Teilen und Admin-PIN.
+
+So geht's, wenn eine Station nicht lösbar ist (Handy war aus, GPS verpasst, Schild weg):
+1. Das Team ruft dich an.
+2. Du nennst den Freigabe-Code der Station, an der es hängt.
+3. Das Team tippt ihn in der App unter **„Notfall“ → „Freigabe-Code“** ein (oder einfach ins Lösungsfeld).
+4. Die Station gilt als gelöst – mit Code-Teil, Rollen und freigeschalteten Werkzeugen. Weiter geht's zur nächsten.
+
+Ein Code gilt nur für die Station, an der das Team gerade ist. Nach 3 falschen Codes ist die Eingabe 30 Sekunden gesperrt.

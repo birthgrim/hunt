@@ -15,6 +15,7 @@ let geoWatch = null;
 let wakeLock = null;
 
 function toast(msg, ms = 2500) {
+  document.querySelectorAll('.toast').forEach(x => x.remove()); // immer nur die neueste Meldung zeigen
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
   document.body.appendChild(t); setTimeout(() => t.remove(), ms);
 }
@@ -495,6 +496,7 @@ function viewStation() {
     const check = () => {
       const v = $('#ans').value;
       if (SJ.checkAnswer(v, p.answers)) solve();
+      else if (SJ.normRelease(v) && SJ.normRelease(v) === SJ.normRelease(s.releaseCode)) tryRelease(v);
       else { const pz = $('#pz'); pz.classList.remove('shake'); void pz.offsetWidth; pz.classList.add('shake'); if (navigator.vibrate) navigator.vibrate(300); st.log.push({ t: Date.now(), wrong: v }); saveState(); }
     };
     $('#chk').onclick = check;
@@ -511,6 +513,34 @@ function viewStation() {
     if (!confirm(hunt.hintPenaltyMin ? `Hinweis kostet ${hunt.hintPenaltyMin} Strafminuten. Sicher?` : 'Hinweis anzeigen?')) return;
     st.hints[s.id] = used + 1; st.penalty += hunt.hintPenaltyMin || 0; saveState(); render();
   };
+}
+
+/* Freigabe-Code: gibt die AKTUELLE Station frei (wie gelöst), z. B. wenn das Handy aus war oder etwas fehlt.
+   Code-Teile und Rollen werden vergeben, damit das Finale aufgeht. Nach 3 Fehlversuchen 30 s Sperre. */
+function tryRelease(raw) {
+  const v = SJ.normRelease(raw);
+  if (!v) return false;
+  const now = Date.now();
+  if (st.relLockUntil && now < st.relLockUntil) { toast(`Zu viele Fehlversuche – bitte ${Math.ceil((st.relLockUntil - now) / 1000)} Sekunden warten.`, 3000); return false; }
+  const i = hunt.stations.findIndex(x => SJ.normRelease(x.releaseCode) === v);
+  if (i < 0) {
+    st.relFails = (st.relFails || 0) + 1;
+    if (st.relFails >= 3) { st.relFails = 0; st.relLockUntil = now + 30000; }
+    saveState(); toast('Dieser Freigabe-Code ist nicht gültig.', 2500); return false;
+  }
+  st.relFails = 0;
+  if (st.phase === 'finale' || i < st.idx || (i === st.idx && st.phase === 'reward')) { toast(L('Diese Station ist schon gelöst.', 'Dieser Einsatzort ist schon abgeschlossen.'), 2500); return true; }
+  if (i > st.idx) { toast(L('Dieser Code gehört zu einer späteren Station.', 'Dieser Code gehört zu einem späteren Einsatzort.'), 3000); return false; }
+  // aktuelle Station freigeben
+  clearOverlays(); stopNav();
+  if (st.phase === 'intro') { st.introSeen = true; st.start = st.start || now; }
+  for (const t of station().unlockTools) if (!st.tools.includes(t)) st.tools.push(t);
+  st.pendingSolve = false;
+  st.log.push({ t: now, released: i });
+  st.phase = 'station'; tab = 'mission';
+  toast(L('🔓 Freigegeben von der Spielleitung', '🔓 Die Zentrale hat den Einsatzort freigegeben'), 3500);
+  solve();
+  return true;
 }
 
 function solve() {
@@ -759,9 +789,19 @@ function viewSos() {
     ${tel ? `<a class="btn primary big" href="tel:${tel}">📞 Eltern anrufen</a>` : '<p class="muted">Keine Nummer hinterlegt.</p>'}
     <p class="small muted">Bei echten Notfällen: <a href="tel:112">112</a></p>
     ${pos ? `<p class="small muted">Euer Standort: ${pos.lat.toFixed(5)}, ${pos.lng.toFixed(5)}</p>` : ''}
+    ${st.phase !== 'finale' ? `<hr style="border-color:var(--line);margin:1em 0">
+    <label><b>${L('🔓 Freigabe-Code der Spielleitung', '🔓 Freigabe-Code der Zentrale')}</b></label>
+    <p class="small muted" style="margin:.2em 0 .5em">${L('Kommt ihr an einer Station nicht weiter, kann die Spielleitung sie per Code freigeben.', 'Hängt ihr an einem Einsatzort fest, kann die Zentrale ihn per Code freigeben.')}</p>
+    <input id="rel" inputmode="numeric" autocomplete="off" placeholder="Code eingeben" style="font-size:1.3em;text-align:center;letter-spacing:.2em">
+    <button class="primary big" id="relGo">Freigeben</button>` : ''}
     <button class="big" id="x">Schließen</button></div>`;
   document.body.appendChild(m);
   $('#x', m).onclick = () => m.remove();
+  if ($('#relGo', m)) {
+    const go = () => { if (tryRelease($('#rel', m).value)) m.remove(); else { $('#rel', m).select(); } };
+    $('#relGo', m).onclick = go;
+    $('#rel', m).onkeydown = e => { if (e.key === 'Enter') go(); };
+  }
 }
 
 /* ------------------------------------------------------------ Spielleitung (Admin) */
